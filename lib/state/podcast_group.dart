@@ -324,10 +324,12 @@ class GroupList extends ChangeNotifier {
   bool _created = false;
   bool get created => _created;
 
-  final DBHelper _dbHelper = DBHelper();
+  final DBHelper _dbHelper;
 
   /// Groups save in shared_prefrences.
   final KeyValueStorage _groupStorage = KeyValueStorage(groupsKey);
+
+  GroupList({DBHelper? dbHelper}) : _dbHelper = dbHelper ?? DBHelper();
 
   Future<void>? _loadGroupsFuture;
   bool _groupsLoaded = false;
@@ -336,12 +338,32 @@ class GroupList extends ChangeNotifier {
 
   // Bounded-concurrency subscription queue state.
   final Queue<SubscribeItem> _subscribeQueue = Queue<SubscribeItem>();
+  final Map<String, Completer<void>> _inFlightUrlLocks =
+      <String, Completer<void>>{};
   Dio? _subscribeDio;
   Directory? _cachedAppDocsDir;
   int _activeSubscribers = 0;
   int _batchProcessedCount = 0;
   bool _saveGroupScheduled = false;
   Future<void> _dbWriteChain = Future<void>.value();
+
+  Future<void> _acquireUrlLock(String url, List<String> heldLocks) async {
+    while (_inFlightUrlLocks.containsKey(url)) {
+      await _inFlightUrlLocks[url]!.future;
+    }
+    _inFlightUrlLocks[url] = Completer<void>();
+    heldLocks.add(url);
+  }
+
+  void _releaseUrlLocks(List<String> heldLocks) {
+    for (final url in heldLocks) {
+      final completer = _inFlightUrlLocks.remove(url);
+      if (completer != null && !completer.isCompleted) {
+        completer.complete();
+      }
+    }
+    heldLocks.clear();
+  }
 
   void _invalidatePodcastGroupIndex() {
     _podcastGroupIndex = null;
@@ -440,6 +462,8 @@ class GroupList extends ChangeNotifier {
       );
       return;
     }
+    final heldLocks = <String>[];
+    await _acquireUrlLock(rss, heldLocks);
     final dio = _subscribeDio ??= _createSubscribeDio();
     _setCurrentSubscribeItem(
       SubscribeItem(rss, item.title, subscribeState: SubscribeState.start),
@@ -471,7 +495,12 @@ class GroupList extends ChangeNotifier {
       final realUrl = response.redirects.isEmpty
           ? rss
           : response.realUri.toString();
-      final existingId = await _dbHelper.checkPodcast(realUrl);
+      if (realUrl != rss) {
+        await _acquireUrlLock(realUrl, heldLocks);
+      }
+      final existingId = await _serializeDbWrite(
+        () => _dbHelper.checkPodcast(realUrl),
+      );
       if (existingId != '') {
         _setCurrentSubscribeItem(
           SubscribeItem(
@@ -525,7 +554,31 @@ class GroupList extends ChangeNotifier {
         description: feed.description,
       );
 
-      await _serializeDbWrite(() => _dbHelper.savePodcastLocal(podcastLocal));
+      final existingBeforeInsert = await _serializeDbWrite(() async {
+        final existing = await _dbHelper.checkPodcast(realUrl);
+        if (existing != '') return existing;
+        await _dbHelper.savePodcastLocal(podcastLocal);
+        return '';
+      });
+      if (existingBeforeInsert != '') {
+        final staleFile = File(imagePath);
+        if (await staleFile.exists()) {
+          await staleFile.delete();
+        }
+        _setCurrentSubscribeItem(
+          SubscribeItem(
+            realUrl,
+            item.title,
+            subscribeState: SubscribeState.exist,
+          ),
+        );
+        await _subscribeNewPodcast(
+          id: existingBeforeInsert,
+          groupName: item.group.isEmpty ? 'Home' : item.group,
+        );
+        return;
+      }
+
       _setCurrentSubscribeItem(
         SubscribeItem(
           rss,
@@ -555,6 +608,8 @@ class GroupList extends ChangeNotifier {
       _setCurrentSubscribeItem(
         SubscribeItem(rss, item.title, subscribeState: SubscribeState.error),
       );
+    } finally {
+      _releaseUrlLocks(heldLocks);
     }
   }
 

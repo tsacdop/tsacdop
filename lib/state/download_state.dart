@@ -253,13 +253,27 @@ class AutoDownloader {
     if (tasks == null) throw StateError('Could not load download tasks');
     final queuedUrls = tasks.map((task) => task.url).toSet();
     final createdDirs = <String>{};
+    final newlySaved = <String, String>{};
     Directory? cachedDir;
     _enqueuing = true;
     try {
-      for (var episode in episodes) {
-        if (queuedUrls.contains(episode.enclosureUrl)) continue;
-        queuedUrls.add(episode.enclosureUrl);
-        if (await _dbHelper.isDownloaded(episode.enclosureUrl)) {
+      final candidates = <EpisodeBrief>[];
+      final seenUrls = <String>{};
+      for (final episode in episodes) {
+        if (queuedUrls.contains(episode.enclosureUrl) ||
+            !seenUrls.add(episode.enclosureUrl)) {
+          continue;
+        }
+        candidates.add(episode);
+      }
+      final downloadedUrls = candidates.isEmpty
+          ? const <String>{}
+          : await _dbHelper.getDownloadedUrls([
+              for (final e in candidates) e.enclosureUrl,
+            ]);
+
+      for (var episode in candidates) {
+        if (downloadedUrls.contains(episode.enclosureUrl)) {
           continue;
         }
         final dir = cachedDir ??= await _getDownloadDirectory();
@@ -284,13 +298,16 @@ class AutoDownloader {
           openFileFromNotification: false,
         );
         if (taskId == null) {
-          queuedUrls.remove(episode.enclosureUrl);
           continue;
         }
+        queuedUrls.add(episode.enclosureUrl);
         final episodeTask = EpisodeTask(episode, taskId);
         _episodeTasks.add(episodeTask);
         _tasksById[taskId] = episodeTask;
-        await _dbHelper.saveDownloaded(episode.enclosureUrl, taskId);
+        newlySaved[episode.enclosureUrl] = taskId;
+      }
+      if (newlySaved.isNotEmpty) {
+        await _dbHelper.saveDownloadedBatch(newlySaved);
       }
     } finally {
       _enqueuing = false;
@@ -340,22 +357,12 @@ class DownloadState extends ChangeNotifier {
     final tasks = await FlutterDownloader.loadTasks();
     if (tasks != null && tasks.isNotEmpty) {
       final uniqueUrls = <String>{for (final task in tasks) task.url}.toList();
-      final episodesByUrl = <String, EpisodeBrief?>{};
-      const dbConcurrency = 8;
-      for (var i = 0; i < uniqueUrls.length; i += dbConcurrency) {
-        final chunk = uniqueUrls.sublist(
-          i,
-          i + dbConcurrency > uniqueUrls.length
-              ? uniqueUrls.length
-              : i + dbConcurrency,
-        );
-        final results = await Future.wait(
-          chunk.map((url) => dbHelper.getRssItemWithUrl(url)),
-        );
-        for (var j = 0; j < chunk.length; j++) {
-          episodesByUrl[chunk[j]] = results[j];
-        }
-      }
+      // Uses single WHERE enclosure_url IN (...) query on real DBHelper,
+      // automatically falling back to getRssItemWithUrl for mock subclasses.
+      final fetchedEpisodes = await dbHelper.getRssItemsWithUrls(uniqueUrls);
+      final episodesByUrl = <String, EpisodeBrief?>{
+        for (final entry in fetchedEpisodes.entries) entry.key: entry.value,
+      };
 
       // Check file existence & size in one stat() syscall concurrently.
       final completeStats = <String, FileStat>{};
@@ -571,8 +578,8 @@ class DownloadState extends ChangeNotifier {
     }
   });
 
-  /// Batch-enqueue multiple episodes with a single `loadTasks()` IPC, cached
-  /// download directory, and single `notifyListeners()` call.
+  /// Batch-enqueue multiple episodes with a single `loadTasks()` IPC, batch DB
+  /// checks/writes, cached download directory, and single `notifyListeners()`.
   Future<void> startTasks(
     List<EpisodeBrief> episodes, {
     bool showNotification = true,
@@ -581,14 +588,27 @@ class DownloadState extends ChangeNotifier {
     final tasks = await FlutterDownloader.loadTasks();
     if (tasks == null) throw StateError('Could not load download tasks');
     final queuedUrls = <String>{for (final task in tasks) task.url};
+    final candidates = <EpisodeBrief>[];
+    final seenUrls = <String>{};
+    for (final episode in episodes) {
+      if (queuedUrls.contains(episode.enclosureUrl) ||
+          !seenUrls.add(episode.enclosureUrl)) {
+        continue;
+      }
+      candidates.add(episode);
+    }
+    if (candidates.isEmpty) return;
+
+    final downloadedUrls = await _dbHelper.getDownloadedUrls([
+      for (final e in candidates) e.enclosureUrl,
+    ]);
     final createdDirs = <String>{};
+    final newlySaved = <String, String>{};
     Directory? cachedDir;
     var addedAny = false;
 
-    for (final episode in episodes) {
-      if (queuedUrls.contains(episode.enclosureUrl)) continue;
-      queuedUrls.add(episode.enclosureUrl);
-      if (await _dbHelper.isDownloaded(episode.enclosureUrl)) continue;
+    for (final episode in candidates) {
+      if (downloadedUrls.contains(episode.enclosureUrl)) continue;
 
       final dir = cachedDir ??= await _getDownloadDirectory();
       final localPath = path.join(
@@ -614,15 +634,16 @@ class DownloadState extends ChangeNotifier {
         showNotification: showNotification,
         openFileFromNotification: false,
       );
-      if (taskId == null) {
-        queuedUrls.remove(episode.enclosureUrl);
-        continue;
-      }
+      if (taskId == null) continue;
+      queuedUrls.add(episode.enclosureUrl);
       _episodeTasks.add(EpisodeTask(episode, taskId));
-      await _dbHelper.saveDownloaded(episode.enclosureUrl, taskId);
+      newlySaved[episode.enclosureUrl] = taskId;
       addedAny = true;
     }
 
+    if (newlySaved.isNotEmpty) {
+      await _dbHelper.saveDownloadedBatch(newlySaved);
+    }
     if (addedAny) {
       notifyListeners();
     }

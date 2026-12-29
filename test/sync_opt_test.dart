@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tsacdop/local_storage/key_value_storage.dart';
 import 'package:tsacdop/local_storage/sqflite_localpodcast.dart';
 import 'package:tsacdop/service/opml_build.dart';
@@ -22,6 +23,7 @@ import 'package:tsacdop/type/podcastlocal.dart';
 import 'package:tsacdop/type/search_api/search_genre.dart';
 import 'package:tsacdop/type/search_api/searchpodcast.dart';
 import 'package:tsacdop/util/helpers.dart';
+import 'package:webfeed/webfeed.dart';
 
 class _TestPaths extends PathProviderPlatform {
   final String dir;
@@ -61,7 +63,7 @@ class _FakeDownloadDb extends DBHelper {
 class _FakeRefreshDb extends DBHelper {
   final List<PodcastLocal> podcasts;
   final List<String> updatedUrls = [];
-  final List<String?> clearedNewMarkIds = [];
+  final List<String> clearedBatchIds = [];
 
   _FakeRefreshDb(this.podcasts);
 
@@ -77,17 +79,51 @@ class _FakeRefreshDb extends DBHelper {
   }) async => podcasts.where((p) => ids.contains(p.id)).toList();
 
   @override
-  Future<int> updatePodcastRss(
-    PodcastLocal podcastLocal, {
-    int? removeMark = 0,
+  Future<int> updatePodcastRssFromFeed(
+    PodcastLocal podcastLocal,
+    RssFeed feed, {
+    int removeMark = 0,
   }) async {
     updatedUrls.add(podcastLocal.rssUrl);
-    return 1;
+    return feed.items?.length ?? 0;
   }
 
   @override
-  Future<void> removePodcastNewMark(String? id) async {
-    clearedNewMarkIds.add(id);
+  Future<void> clearPodcastUpdateCountsBatch(
+    List<String> podcastIds, {
+    int removeMark = 0,
+  }) async {
+    clearedBatchIds.addAll(podcastIds);
+  }
+}
+
+class _FfiDB extends DBHelper {
+  final Database db;
+  int singleUrlLookups = 0;
+  int singleDownloadedChecks = 0;
+  int singleSaveDownloadedCalls = 0;
+
+  _FfiDB(this.db);
+
+  @override
+  Future<Database> get database async => db;
+
+  @override
+  Future<EpisodeBrief?> getRssItemWithUrl(String? url) {
+    singleUrlLookups++;
+    return super.getRssItemWithUrl(url);
+  }
+
+  @override
+  Future<bool> isDownloaded(String url) {
+    singleDownloadedChecks++;
+    return super.isDownloaded(url);
+  }
+
+  @override
+  Future<int?> saveDownloaded(String url, String? id) {
+    singleSaveDownloadedCalls++;
+    return super.saveDownloaded(url, id);
   }
 }
 
@@ -116,6 +152,7 @@ String _sampleRss({int itemCount = 3, String title = 'Test Feed'}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
 
   group('processArtworkBytes & isolate color extraction', () {
     test('resizes oversized images and extracts dominant [R, G, B]', () async {
@@ -260,7 +297,7 @@ void main() {
       expect(maxActive, greaterThan(1));
     });
 
-    test('RefreshWorker skips unchanged feeds and updates changed ones', () async {
+    test('RefreshWorker uses conditional GET, updatePodcastRssFromFeed, and clearPodcastUpdateCountsBatch', () async {
       SharedPreferences.setMockInitialValues({});
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(server.close);
@@ -271,6 +308,7 @@ void main() {
         } else {
           req.response.statusCode = HttpStatus.ok;
           req.response.headers.set('etag', '"new"');
+          req.response.write(_sampleRss(itemCount: 3, title: 'Changed Feed'));
         }
         req.response.close();
       });
@@ -294,7 +332,7 @@ void main() {
       await worker.start([]);
       await done.future.timeout(const Duration(seconds: 5));
 
-      expect(db.clearedNewMarkIds, ['p1']);
+      expect(db.clearedBatchIds, ['p1']);
       expect(db.updatedUrls, [changedUrl]);
       expect(worker.created, isFalse);
       worker.dispose();
@@ -370,7 +408,9 @@ void main() {
     setUpAll(() async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (_) async => null);
-      await FlutterDownloader.initialize();
+      if (!FlutterDownloader.initialized) {
+        await FlutterDownloader.initialize();
+      }
     });
 
     setUp(() async {
@@ -520,6 +560,260 @@ void main() {
       final second = formateDate(ts);
       expect(first, isNotEmpty);
       expect(second, first);
+    });
+  });
+
+  group('Wave 2 real SQLite batch DB wiring', () {
+    const channel = MethodChannel('vn.hunghd/downloader');
+    HttpOverrides? previousHttpOverrides;
+    late Directory tempDir;
+    late PathProviderPlatform originalPaths;
+
+    setUpAll(() async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (_) async => null);
+      if (!FlutterDownloader.initialized) {
+        await FlutterDownloader.initialize();
+      }
+    });
+
+    setUp(() async {
+      previousHttpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      SharedPreferences.setMockInitialValues({autoDeleteKey: -1});
+      tempDir = await Directory.systemTemp.createTemp('tsacdop-wave2-');
+      originalPaths = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _TestPaths(tempDir.path);
+    });
+
+    tearDown(() async {
+      HttpOverrides.global = previousHttpOverrides;
+      PathProviderPlatform.instance = originalPaths;
+      await tempDir.delete(recursive: true);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    test('RefreshWorker & DownloadState use batch SQLite helpers end-to-end', () async {
+      final probe = DBHelper();
+      final rawDb = await databaseFactoryFfiNoIsolate.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          version: 8,
+          onConfigure: DBHelper.configureDatabaseForTest,
+          onCreate: probe.onCreateForTest,
+        ),
+      );
+      addTearDown(rawDb.close);
+      final db = _FfiDB(rawDb);
+
+      var requestCount = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((req) {
+        requestCount++;
+        if (req.headers.value('if-none-match') == '"etag-w2"') {
+          req.response.statusCode = HttpStatus.notModified;
+        } else {
+          req.response.statusCode = HttpStatus.ok;
+          req.response.headers.set('etag', '"etag-w2"');
+          req.response.write(_sampleRss(itemCount: 3, title: 'Wave 2 Show'));
+        }
+        req.response.close();
+      });
+
+      final rssUrl = 'http://127.0.0.1:${server.port}/wave2.xml';
+      final podcast = PodcastLocal(
+        'Wave 2 Show',
+        '',
+        rssUrl,
+        '[0, 150, 136]',
+        'Author',
+        'pod-w2',
+        '',
+        '',
+        '',
+        const [],
+      );
+      await db.savePodcastLocal(podcast);
+
+      final cache = FeedHttpCache();
+      final worker = RefreshWorker(dbHelper: db, httpCache: cache);
+      addTearDown(worker.dispose);
+
+      // 1st refresh: fetches feed, parses, and batch-writes 3 new episodes.
+      var done = Completer<void>();
+      void onWorker() {
+        if (worker.complete && !done.isCompleted) done.complete();
+      }
+      worker.addListener(onWorker);
+      await worker.start([]);
+      await done.future.timeout(const Duration(seconds: 5));
+
+      var saved = await db.getPodcastLocal(['pod-w2']);
+      expect(saved.single.episodeCount, 3);
+      expect(saved.single.updateCount, 3);
+      expect(await db.getPodcastUpdateCounts('pod-w2'), 3);
+
+      // 2nd refresh: hits 304 Not Modified -> batch clears update_count & is_new.
+      done = Completer<void>();
+      await worker.start([]);
+      await done.future.timeout(const Duration(seconds: 5));
+      worker.removeListener(onWorker);
+
+      saved = await db.getPodcastLocal(['pod-w2']);
+      expect(saved.single.episodeCount, 3);
+      expect(saved.single.updateCount, 0);
+      expect(await db.getPodcastUpdateCounts('pod-w2'), 0);
+      expect(requestCount, 2);
+
+      // DownloadState batch startTasks & _loadTasks use SQLite batch helpers
+      // without falling back to N+1 single-row queries.
+      final tasks = <Map<String, Object?>>[];
+      var enqueued = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            switch (call.method) {
+              case 'loadTasks':
+                return tasks.map(Map<String, Object?>.of).toList();
+              case 'enqueue':
+                final id = 'w2-task-${++enqueued}';
+                tasks.add({
+                  'task_id': id,
+                  'status': DownloadTaskStatus.enqueued.index,
+                  'progress': 0,
+                  'url': call.arguments['url'],
+                  'file_name': call.arguments['file_name'],
+                  'saved_dir': call.arguments['saved_dir'],
+                  'time_created': 1000,
+                });
+                return id;
+              default:
+                return null;
+            }
+          });
+
+      final episodes = await db.getRssItem('pod-w2', 10, reverse: false);
+      expect(episodes, hasLength(3));
+
+      final downloadState = DownloadState(dbHelper: db);
+      addTearDown(downloadState.dispose);
+      await downloadState.startTasks(episodes);
+      expect(enqueued, 3);
+      expect(db.singleDownloadedChecks, 0);
+      expect(db.singleSaveDownloadedCalls, 0);
+
+      // Mount listener to trigger _loadTasks() -> uses getRssItemsWithUrls batch.
+      final loaded = Completer<void>();
+      downloadState.addListener(() {
+        if (downloadState.episodeTasks.length == 3 && !loaded.isCompleted) {
+          loaded.complete();
+        }
+      });
+      await loaded.future.timeout(const Duration(seconds: 5));
+      expect(db.singleUrlLookups, 0);
+      expect(downloadState.episodeTasks, hasLength(3));
+    });
+
+    test('failed XML parse does not poison FeedHttpCache', () async {
+      var serveBroken = true;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((req) {
+        req.response.statusCode = HttpStatus.ok;
+        req.response.headers.set('etag', '"broken-etag"');
+        req.response.write(
+          serveBroken ? '<html>502 gateway</html>' : _sampleRss(itemCount: 2),
+        );
+        req.response.close();
+      });
+
+      final url = 'http://127.0.0.1:${server.port}/flaky.xml';
+      final cache = FeedHttpCache();
+      final client = FeedSyncClient(cache: cache);
+      addTearDown(client.close);
+
+      final failed = await client.fetchAndParse(url);
+      expect(failed.status, FeedFetchStatus.error);
+      expect(cache[url], isNull);
+
+      serveBroken = false;
+      final recovered = await client.fetchAndParse(url);
+      expect(recovered.status, FeedFetchStatus.updated);
+      expect(recovered.feed?.items, hasLength(2));
+      expect(cache[url]?.etag, '"broken-etag"');
+    });
+
+    test('concurrent duplicate subscribes deduplicate without phantom UUIDs', () async {
+      final probe = DBHelper();
+      final rawDb = await databaseFactoryFfiNoIsolate.openDatabase(
+        inMemoryDatabasePath,
+        options: OpenDatabaseOptions(
+          version: 8,
+          onConfigure: DBHelper.configureDatabaseForTest,
+          onCreate: probe.onCreateForTest,
+        ),
+      );
+      addTearDown(rawDb.close);
+      final db = _FfiDB(rawDb);
+
+      final smallArt = img.Image(width: 64, height: 64);
+      img.fill(smallArt, color: img.ColorRgb8(40, 140, 200));
+      final artBytes = img.encodePng(smallArt, level: 1);
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((req) {
+        if (req.uri.path == '/art.png') {
+          req.response.statusCode = HttpStatus.ok;
+          req.response.add(artBytes);
+        } else {
+          req.response.statusCode = HttpStatus.ok;
+          req.response.write('''<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Dup Show</title>
+    <link>https://example.com</link>
+    <description>Desc</description>
+    <itunes:image href="http://127.0.0.1:${server.port}/art.png" />
+    <item>
+      <title>Ep 1</title>
+      <pubDate>Mon, 01 Jan 2024 00:00:00 +0000</pubDate>
+      <enclosure url="https://example.com/dup-1.mp3" length="100" type="audio/mpeg" />
+    </item>
+  </channel>
+</rss>''');
+        }
+        req.response.close();
+      });
+
+      final groupList = GroupList(dbHelper: db);
+      addTearDown(groupList.dispose);
+      await groupList.addGroup(PodcastGroup('Home'));
+
+      final rssUrl = 'http://127.0.0.1:${server.port}/dup.xml';
+      final done = Completer<void>();
+      groupList.addListener(() {
+        if (!groupList.created &&
+            groupList.groups.any((g) => g!.name == 'Tech') &&
+            !done.isCompleted) {
+          done.complete();
+        }
+      });
+
+      // Fire two concurrent subscribes for the exact same RSS URL (different groups).
+      await Future.wait([
+        groupList.setSubscribeItem(SubscribeItem(rssUrl, 'Dup Show', group: 'Home')),
+        groupList.setSubscribeItem(SubscribeItem(rssUrl, 'Dup Show', group: 'Tech')),
+      ]);
+      await done.future.timeout(const Duration(seconds: 5));
+
+      final savedPods = await db.getPodcastLocalAll();
+      expect(savedPods, hasLength(1));
+      final homeGroup = groupList.groups.firstWhere((g) => g!.name == 'Home')!;
+      final techGroup = groupList.groups.firstWhere((g) => g!.name == 'Tech')!;
+      expect(homeGroup.podcastList, [savedPods.single.id]);
+      expect(techGroup.podcastList, [savedPods.single.id]);
     });
   });
 }

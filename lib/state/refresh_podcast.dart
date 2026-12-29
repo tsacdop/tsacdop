@@ -161,7 +161,15 @@ class FeedSyncClient {
 
   /// Performs a conditional HTTP GET, returning [FeedFetchStatus.unchanged] on
   /// `304 Not Modified` or identical body hash without running XML parsing.
-  Future<FeedFetchResult> fetchAndParse(String rssUrl) async {
+  ///
+  /// When [commitCache] is `true` (default), cache validators are recorded only
+  /// after XML parsing succeeds. Pass `commitCache: false` when the caller
+  /// persists to SQLite and commits [FeedFetchResult.cacheEntry] only after DB
+  /// persistence succeeds.
+  Future<FeedFetchResult> fetchAndParse(
+    String rssUrl, {
+    bool commitCache = true,
+  }) async {
     final cached = cache[rssUrl];
     final headers = <String, String>{};
     if (cached?.etag != null && cached!.etag!.isNotEmpty) {
@@ -177,7 +185,8 @@ class FeedSyncClient {
           headers: headers.isEmpty ? null : headers,
           responseType: ResponseType.plain,
           validateStatus: (status) =>
-              status != null && (status == 304 || (status >= 200 && status < 300)),
+              status != null &&
+              (status == 304 || (status >= 200 && status < 300)),
         ),
       );
       if (response.statusCode == 304) {
@@ -195,14 +204,19 @@ class FeedSyncClient {
         contentLength: response.headers.value('content-length'),
         bodyHash: bodyHash,
       );
-      cache.update(rssUrl, newEntry);
       if (cached?.bodyHash != null && cached!.bodyHash == bodyHash) {
+        if (commitCache) {
+          cache.update(rssUrl, newEntry);
+        }
         return FeedFetchResult(
           FeedFetchStatus.unchanged,
           cacheEntry: newEntry,
         );
       }
       final feed = await parseRssFeedInIsolate(body);
+      if (commitCache) {
+        cache.update(rssUrl, newEntry);
+      }
       return FeedFetchResult(
         FeedFetchStatus.updated,
         feed: feed,
@@ -340,6 +354,16 @@ class RefreshWorker extends ChangeNotifier {
 
   Future<void> _refreshAll(List<String?> podcasts) async {
     final client = FeedSyncClient(cache: _httpCache);
+    final unchangedIds = <String>[];
+    final pendingUnchangedCache = <String, FeedCacheEntry>{};
+    var dbWriteChain = Future<void>.value();
+
+    Future<T> serializeDbWrite<T>(Future<T> Function() action) {
+      final result = dbWriteChain.then((_) => action());
+      dbWriteChain = result.then<void>((_) {}, onError: (_) {});
+      return result;
+    }
+
     try {
       await _httpCache.load();
       final List<PodcastLocal> podcastList = podcasts.isEmpty
@@ -354,16 +378,60 @@ class RefreshWorker extends ChangeNotifier {
         );
         notifyListeners();
 
-        // Skip full download/parse/DB writes when conditional HEAD confirms
-        // the feed has not changed since the last refresh.
-        if (await client.isUnchangedViaHead(podcastLocal.rssUrl)) {
-          await _dbHelper.removePodcastNewMark(podcastLocal.id);
-          return;
+        // Single conditional GET with ETag/Last-Modified (304) + body-hash skip
+        // and off-main isolate XML parsing; commit cache ONLY after DB write
+        // succeeds so failed parses/writes never poison future refreshes.
+        final fetchResult = await client.fetchAndParse(
+          podcastLocal.rssUrl,
+          commitCache: false,
+        );
+        if (_disposed) return;
+        switch (fetchResult.status) {
+          case FeedFetchStatus.unchanged:
+            if (podcastLocal.id != null) {
+              unchangedIds.add(podcastLocal.id!);
+            }
+            if (fetchResult.cacheEntry != null) {
+              pendingUnchangedCache[podcastLocal.rssUrl] =
+                  fetchResult.cacheEntry!;
+            }
+            break;
+          case FeedFetchStatus.updated:
+            final feed = fetchResult.feed;
+            if (feed != null) {
+              try {
+                final updateCount = await serializeDbWrite(
+                  () => _dbHelper.updatePodcastRssFromFeed(podcastLocal, feed),
+                );
+                if (updateCount >= 0 && fetchResult.cacheEntry != null) {
+                  _httpCache.update(
+                    podcastLocal.rssUrl,
+                    fetchResult.cacheEntry!,
+                  );
+                }
+                developer.log('Refresh ${podcastLocal.title}$updateCount');
+              } catch (e) {
+                developer.log(
+                  'Persist error for ${podcastLocal.title}: $e',
+                  name: 'RefreshWorker._refreshAll',
+                );
+              }
+            }
+            break;
+          case FeedFetchStatus.error:
+            developer.log(
+              'Update podcast error: ${podcastLocal.title}',
+              name: 'RefreshWorker._refreshAll',
+            );
+            break;
         }
-        final updateCount = await _dbHelper.updatePodcastRss(podcastLocal);
-        developer.log('Refresh ${podcastLocal.title}$updateCount');
       });
 
+      await dbWriteChain;
+      if (unchangedIds.isNotEmpty && !_disposed) {
+        await _dbHelper.clearPodcastUpdateCountsBatch(unchangedIds);
+        pendingUnchangedCache.forEach(_httpCache.update);
+      }
       await _httpCache.save();
     } catch (e) {
       developer.log(e.toString(), name: 'RefreshWorker._refreshAll');
@@ -400,18 +468,69 @@ Future<void> refreshIsolateEntryPoint(SendPort sendPort) async {
   var dbHelper = DBHelper();
 
   Future<void> refreshAll(List<String> podcasts) async {
-    List<PodcastLocal> podcastList;
-    if (podcasts.isEmpty) {
-      podcastList = await dbHelper.getPodcastLocalAll(updateOnly: true);
-    } else {
-      podcastList = await dbHelper.getPodcastLocal(podcasts, updateOnly: true);
+    final httpCache = FeedHttpCache();
+    final client = FeedSyncClient(cache: httpCache);
+    final unchangedIds = <String>[];
+    final pendingUnchangedCache = <String, FeedCacheEntry>{};
+    var dbWriteChain = Future<void>.value();
+
+    Future<T> serializeDbWrite<T>(Future<T> Function() action) {
+      final result = dbWriteChain.then((_) => action());
+      dbWriteChain = result.then<void>((_) {}, onError: (_) {});
+      return result;
     }
-    await runBoundedConcurrency(podcastList, (podcastLocal) async {
-      sendPort.send([podcastLocal.title, 1]);
-      var updateCount = await dbHelper.updatePodcastRss(podcastLocal);
-      developer.log('Refresh ${podcastLocal.title}$updateCount');
-    });
-    sendPort.send("done");
+
+    try {
+      await httpCache.load();
+      List<PodcastLocal> podcastList;
+      if (podcasts.isEmpty) {
+        podcastList = await dbHelper.getPodcastLocalAll(updateOnly: true);
+      } else {
+        podcastList = await dbHelper.getPodcastLocal(podcasts, updateOnly: true);
+      }
+      await runBoundedConcurrency(podcastList, (podcastLocal) async {
+        sendPort.send([podcastLocal.title, 1]);
+        final fetchResult = await client.fetchAndParse(
+          podcastLocal.rssUrl,
+          commitCache: false,
+        );
+        if (fetchResult.status == FeedFetchStatus.unchanged) {
+          if (podcastLocal.id != null) unchangedIds.add(podcastLocal.id!);
+          if (fetchResult.cacheEntry != null) {
+            pendingUnchangedCache[podcastLocal.rssUrl] =
+                fetchResult.cacheEntry!;
+          }
+        } else if (fetchResult.status == FeedFetchStatus.updated &&
+            fetchResult.feed != null) {
+          try {
+            final updateCount = await serializeDbWrite(
+              () => dbHelper.updatePodcastRssFromFeed(
+                podcastLocal,
+                fetchResult.feed!,
+              ),
+            );
+            if (updateCount >= 0 && fetchResult.cacheEntry != null) {
+              httpCache.update(podcastLocal.rssUrl, fetchResult.cacheEntry!);
+            }
+            developer.log('Refresh ${podcastLocal.title}$updateCount');
+          } catch (e) {
+            developer.log(
+              'Persist error for ${podcastLocal.title}: $e',
+              name: 'refreshIsolateEntryPoint',
+            );
+          }
+        }
+      });
+      await dbWriteChain;
+      if (unchangedIds.isNotEmpty) {
+        await dbHelper.clearPodcastUpdateCountsBatch(unchangedIds);
+        pendingUnchangedCache.forEach(httpCache.update);
+      }
+      await httpCache.save();
+    } finally {
+      client.close();
+      sendPort.send("done");
+    }
   }
 
   refreshReceivePort.distinct().listen((message) {
