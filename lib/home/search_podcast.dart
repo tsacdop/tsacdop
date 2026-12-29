@@ -51,12 +51,14 @@ class MyHomePageDelegate extends SearchDelegate<int?> {
 
   RegExp rssExp = RegExp(r'^(https?):\/\/(.*)');
 
-  Widget _invalidRss(BuildContext context) => Container(
-    padding: EdgeInsets.only(top: 200),
-    alignment: Alignment.topCenter,
-    child: Text(
-      context.s.searchInvalidRss,
-      style: context.textTheme.titleLarge!.copyWith(color: Colors.red),
+  Widget _invalidRss(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Text(
+        context.s.searchInvalidRss,
+        textAlign: TextAlign.center,
+        style: context.textTheme.titleLarge?.copyWith(color: context.error),
+      ),
     ),
   );
 
@@ -222,105 +224,126 @@ class _RssResultState extends State<RssResult> {
     super.initState();
   }
 
+  String _formatRssPubDate(BuildContext context, String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '';
+    final trimmed = raw.trim();
+    var parsed = DateTime.tryParse(trimmed);
+    if (parsed == null) {
+      try {
+        parsed = HttpDate.parse(trimmed);
+      } on FormatException {
+        return trimmed;
+      }
+    }
+    return parsed.millisecondsSinceEpoch.toDate(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    final items = widget.rssFeed!.items!;
+    final items = widget.rssFeed!.items ?? const <RssItem>[];
     return DefaultTabController(
       length: 2,
       child: Column(
         children: [
           Container(
-            color: context.primaryColor,
-            height: 160,
+            color: context.surfaceContainerLow,
+            padding: const EdgeInsets.all(16),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Text(
-                            _onlinePodcast!.title!,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.textTheme.headlineSmall,
-                          ),
-                        ),
-                        SubscribeButton(_onlinePodcast),
-                      ],
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _onlinePodcast!.title!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 10),
+                      SubscribeButton(_onlinePodcast),
+                    ],
                   ),
                 ),
-                CachedNetworkImage(
-                  height: 120.0,
-                  width: 120.0,
-                  memCacheWidth: cacheDimension(context, 120),
-                  cacheManager: CustomCacheManager(),
-                  fit: BoxFit.fitWidth,
-                  alignment: Alignment.center,
-                  imageUrl: _onlinePodcast!.image!,
-                  progressIndicatorBuilder: (context, url, downloadProgress) =>
-                      Container(
-                        height: 120,
-                        width: 120,
-                        alignment: Alignment.center,
-                        color: context.primaryColorDark,
-                        child: SizedBox(
-                          width: 40,
-                          height: 2,
-                          child: LinearProgressIndicator(
-                            value: downloadProgress.progress,
+                const SizedBox(width: 16),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: CachedNetworkImage(
+                    height: 104.0,
+                    width: 104.0,
+                    memCacheWidth: cacheDimension(context, 104),
+                    cacheManager: CustomCacheManager(),
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
+                    imageUrl: _onlinePodcast!.image!,
+                    progressIndicatorBuilder:
+                        (context, url, downloadProgress) => Container(
+                          height: 104,
+                          width: 104,
+                          alignment: Alignment.center,
+                          color: context.surfaceContainerHighest,
+                          child: SizedBox(
+                            width: 40,
+                            height: 2,
+                            child: LinearProgressIndicator(
+                              value: downloadProgress.progress,
+                            ),
                           ),
                         ),
+                    errorWidget: (context, url, error) => Container(
+                      width: 104,
+                      height: 104,
+                      alignment: Alignment.center,
+                      color: context.surfaceContainerHighest,
+                      child: Icon(
+                        Icons.podcasts,
+                        color: context.onSurfaceVariant,
                       ),
-                  errorWidget: (context, url, error) => Container(
-                    width: 120,
-                    height: 120,
-                    alignment: Alignment.center,
-                    color: context.primaryColorDark,
-                    child: Icon(Icons.error),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          Container(
-            height: 50,
-            color: context.primaryColor,
+          Material(
+            color: context.surfaceContainerLow,
             child: TabBar(
               indicatorColor: context.accentColor,
               labelColor: context.textColor,
+              unselectedLabelColor: context.onSurfaceVariant,
               indicatorWeight: 3,
               indicatorSize: TabBarIndicatorSize.label,
               tabs: [
-                Text(s.homeToprightMenuAbout),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(s.episode(2)),
-                    SizedBox(width: 2),
-                    Container(
-                      padding: const EdgeInsets.only(
-                        left: 5,
-                        right: 5,
-                        top: 2,
-                        bottom: 2,
+                Tab(text: s.homeToprightMenuAbout),
+                Tab(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(s.episode(2)),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: context.accentColor,
+                          borderRadius: BorderRadius.circular(100),
+                        ),
+                        child: Text(
+                          _onlinePodcast!.count.toString(),
+                          style: TextStyle(
+                            color: context.onPrimary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
-                      decoration: BoxDecoration(
-                        color: context.accentColor,
-                        borderRadius: BorderRadius.circular(100),
-                      ),
-                      child: Text(
-                        _onlinePodcast!.count.toString(),
-                        style: TextStyle(color: Colors.white),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -329,16 +352,17 @@ class _RssResultState extends State<RssResult> {
             child: TabBarView(
               children: [
                 ListView(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                   children: [
                     Align(
                       alignment: Alignment.topLeft,
                       child: Html(
                         onLinkTap: (url, _, _) {
-                          url!.launchUrl;
+                          if (url != null) url.launchUrl;
                         },
                         style: {
                           'html': Style(
-                            padding: HtmlPaddings.symmetric(horizontal: 12),
+                            padding: HtmlPaddings.symmetric(horizontal: 16),
                           ),
                           'a': Style(
                             color: context.accentColor,
@@ -354,27 +378,37 @@ class _RssResultState extends State<RssResult> {
                 ListView.builder(
                   itemCount: math.min(_loadItems + 1, items.length),
                   itemBuilder: (context, index) {
-                    if (index == _loadItems) {
+                    if (index == _loadItems && _loadItems < items.length) {
                       return Container(
                         padding: const EdgeInsets.only(top: 10.0, bottom: 20.0),
                         alignment: Alignment.center,
-                        child: TextButton(
-                          style: TextButton.styleFrom(
-                            disabledForegroundColor: context.accentColor
-                                .withValues(alpha: 0.5)
-                                .withValues(alpha: 0.38),
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: context.accentColor),
+                            shape: const StadiumBorder(),
                           ),
                           child: Text(context.s.loadMore),
                           onPressed: () => setState(() => _loadItems += 10),
                         ),
                       );
                     }
+                    final item = items[index];
+                    final pubDateText = _formatRssPubDate(
+                      context,
+                      item.pubDate,
+                    );
                     return ListTile(
-                      title: Text(items[index].title!),
-                      subtitle: Text(
-                        '${items[index].pubDate}',
-                        style: TextStyle(color: context.accentColor),
+                      title: Text(
+                        item.title ?? '',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                      subtitle: pubDateText.isNotEmpty
+                          ? Text(
+                              pubDateText,
+                              style: TextStyle(color: context.onSurfaceVariant),
+                            )
+                          : null,
                     );
                   },
                 ),
@@ -408,21 +442,21 @@ class __SearchPopupMenuState extends State<_SearchPopupMenu> {
   @override
   Widget build(BuildContext context) {
     return PopupMenuButton<SearchEngine>(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      elevation: 1,
-      color: context.priamryContainer,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      elevation: 2,
+      color: context.surfaceContainerHigh,
       icon: SizedBox(
         height: 25,
         width: 25,
         child: CircleAvatar(
           backgroundImage: _searchEngine == SearchEngine.podcastIndex
-              ? AssetImage('assets/podcastindex_logo.png')
-              : AssetImage('assets/listennotes_logo.png'),
+              ? const AssetImage('assets/podcastindex_logo.png')
+              : const AssetImage('assets/listennotes_logo.png'),
           maxRadius: 25,
         ),
       ),
       onSelected: (searchEngine) {
-        widget.onSelected!(searchEngine);
+        widget.onSelected?.call(searchEngine);
         setState(() {
           _searchEngine = searchEngine;
         });
@@ -430,29 +464,23 @@ class __SearchPopupMenuState extends State<_SearchPopupMenu> {
       itemBuilder: (context) => [
         PopupMenuItem(
           value: SearchEngine.podcastIndex,
-          child: Padding(
-            padding: EdgeInsets.only(left: 10),
-            child: Row(
-              children: <Widget>[
-                Text('Podcastindex'),
-                Spacer(),
-                if (_searchEngine == SearchEngine.podcastIndex) DotIndicator(),
-              ],
-            ),
+          child: Row(
+            children: <Widget>[
+              const Expanded(child: Text('Podcastindex')),
+              if (_searchEngine == SearchEngine.podcastIndex)
+                const DotIndicator(),
+            ],
           ),
         ),
         if (environment['apiKey'] != '')
           PopupMenuItem(
             value: SearchEngine.listenNotes,
-            child: Padding(
-              padding: EdgeInsets.only(left: 10),
-              child: Row(
-                children: <Widget>[
-                  Text('ListenNotes'),
-                  Spacer(),
-                  if (_searchEngine == SearchEngine.listenNotes) DotIndicator(),
-                ],
-              ),
+            child: Row(
+              children: <Widget>[
+                const Expanded(child: Text('ListenNotes')),
+                if (_searchEngine == SearchEngine.listenNotes)
+                  const DotIndicator(),
+              ],
             ),
           ),
       ],
@@ -462,8 +490,10 @@ class __SearchPopupMenuState extends State<_SearchPopupMenu> {
   Future<void> _getSearchEngine() async {
     final storage = KeyValueStorage(searchEngineKey);
     final index = await storage.getInt();
-    setState(() => _searchEngine = SearchEngine.values[index]);
-    widget.onSelected!(_searchEngine);
+    if (!mounted) return;
+    final resolvedIndex = index.clamp(0, SearchEngine.values.length - 1);
+    setState(() => _searchEngine = SearchEngine.values[resolvedIndex]);
+    widget.onSelected?.call(_searchEngine);
   }
 }
 
@@ -550,24 +580,26 @@ class __ListenNotesSearchState extends State<_ListenNotesSearch> {
           }
           if (snapshot.data!.isEmpty) {
             if (_loadError) {
-              return Container(
-                padding: EdgeInsets.only(top: 200),
-                alignment: Alignment.topCenter,
-                child: Text(
-                  'Network error.',
-                  style: context.textTheme.titleLarge!.copyWith(
-                    color: Colors.red,
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'Network error.',
+                    style: context.textTheme.titleLarge?.copyWith(
+                      color: context.error,
+                    ),
                   ),
                 ),
               );
             } else {
-              return Container(
-                padding: EdgeInsets.only(top: 200),
-                alignment: Alignment.topCenter,
-                child: Text(
-                  'No result.',
-                  style: context.textTheme.titleLarge!.copyWith(
-                    color: context.accentColor,
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'No result.',
+                    style: context.textTheme.titleLarge?.copyWith(
+                      color: context.onSurfaceVariant,
+                    ),
                   ),
                 ),
               );
@@ -582,32 +614,20 @@ class __ListenNotesSearchState extends State<_ListenNotesSearch> {
                 }, childCount: content.length),
               ),
               SliverToBoxAdapter(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton(
-                      style: TextButton.styleFrom(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12, bottom: 4),
+                  child: Center(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
                         side: BorderSide(color: context.accentColor),
-                        disabledForegroundColor: context.accentColor
-                            .withValues(alpha: 0.5)
-                            .withValues(alpha: 0.38),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(100),
+                        disabledForegroundColor: context.accentColor.withValues(
+                          alpha: 0.38,
                         ),
+                        shape: const StadiumBorder(),
                       ),
-                      child: _loading
-                          ? SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: Platform.isIOS
-                                  ? CupertinoActivityIndicator()
-                                  : CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(context.s.loadMore),
-                      onPressed: () => _loading
+                      onPressed: _loading
                           ? null
-                          : setState(() {
+                          : () => setState(() {
                               _loading = true;
                               _nextOffset = _offset;
                               _searchFuture = _getListenNotesList(
@@ -615,27 +635,32 @@ class __ListenNotesSearchState extends State<_ListenNotesSearch> {
                                 _nextOffset,
                               );
                             }),
+                      child: _loading
+                          ? SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: Platform.isIOS
+                                  ? const CupertinoActivityIndicator()
+                                  : const CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                            )
+                          : Text(context.s.loadMore),
                     ),
-                  ],
+                  ),
                 ),
               ),
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   child: Center(
                     child: Text(
                       'Powered by ListenNotes',
                       style: GoogleFonts.quicksand(
-                        color: Colors.red,
-                        textStyle: TextStyle(fontSize: 15),
+                        color: context.onSurfaceVariant,
+                        textStyle: const TextStyle(fontSize: 13),
                       ),
                     ),
-                    //  Image(
-                    //   image: context.brightness == Brightness.light
-                    //       ? AssetImage('assets/listennotes.png')
-                    //       : AssetImage('assets/listennotes_light.png'),
-                    //   height: 15,
-                    // ),
                   ),
                 ),
               ),
@@ -681,7 +706,10 @@ class __PodcastIndexSearchState extends State<_PodcastIndexSearch> {
     _loading = false;
     _loadError = false;
     _limit = 10;
-    _searchFuture = _getPodcatsIndexList(widget.query!, limit: _limit);
+    final query = widget.query ?? '';
+    _searchFuture = query.isEmpty
+        ? Future.value(const <OnlinePodcast?>[])
+        : _getPodcatsIndexList(query, limit: _limit);
   }
 
   Future<List<OnlinePodcast?>> _getPodcatsIndexList(
@@ -710,46 +738,47 @@ class __PodcastIndexSearchState extends State<_PodcastIndexSearch> {
 
   @override
   Widget build(BuildContext context) {
+    final query = widget.query ?? '';
     return PodcastSlideup(
       searchEngine: SearchEngine.podcastIndex,
       child: FutureBuilder<List<OnlinePodcast?>>(
         future: _searchFuture,
         builder: (context, snapshot) {
-          if (!snapshot.hasData && widget.query != null) {
-            return Container(
-              padding: EdgeInsets.only(top: 200),
-              alignment: Alignment.topCenter,
+          if (!snapshot.hasData) {
+            return Center(
               child: Platform.isIOS
-                  ? CupertinoActivityIndicator()
-                  : CircularProgressIndicator(),
+                  ? const CupertinoActivityIndicator()
+                  : const CircularProgressIndicator(),
             );
           }
-          if (snapshot.data!.isEmpty) {
+          final content = snapshot.data!;
+          if (content.isEmpty) {
             if (_loadError) {
-              return Container(
-                padding: EdgeInsets.only(top: 200),
-                alignment: Alignment.topCenter,
-                child: Text(
-                  'Network error.',
-                  style: context.textTheme.titleLarge!.copyWith(
-                    color: Colors.red,
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'Network error.',
+                    style: context.textTheme.titleLarge?.copyWith(
+                      color: context.error,
+                    ),
                   ),
                 ),
               );
             } else {
-              return Container(
-                padding: EdgeInsets.only(top: 200),
-                alignment: Alignment.topCenter,
-                child: Text(
-                  'No result found.',
-                  style: context.textTheme.titleLarge!.copyWith(
-                    color: context.accentColor,
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'No result found.',
+                    style: context.textTheme.titleLarge?.copyWith(
+                      color: context.onSurfaceVariant,
+                    ),
                   ),
                 ),
               );
             }
           }
-          var content = snapshot.data!;
           return CustomScrollView(
             slivers: [
               SliverList(
@@ -758,54 +787,50 @@ class __PodcastIndexSearchState extends State<_PodcastIndexSearch> {
                 }, childCount: content.length),
               ),
               SliverToBoxAdapter(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton(
-                      style: TextButton.styleFrom(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12, bottom: 4),
+                  child: Center(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
                         side: BorderSide(color: context.accentColor),
-                        disabledForegroundColor: context.accentColor
-                            .withValues(alpha: 0.5)
-                            .withValues(alpha: 0.38),
+                        disabledForegroundColor: context.accentColor.withValues(
+                          alpha: 0.38,
+                        ),
+                        shape: const StadiumBorder(),
                       ),
-                      child: _loading
-                          ? SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(context.s.loadMore),
-                      onPressed: () => _loading
+                      onPressed: _loading || query.isEmpty
                           ? null
-                          : setState(() {
+                          : () => setState(() {
                               _loading = true;
                               _limit += 10;
                               _searchFuture = _getPodcatsIndexList(
-                                widget.query!,
+                                query,
                                 limit: _limit,
                               );
                             }),
+                      child: _loading
+                          ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(context.s.loadMore),
                     ),
-                  ],
+                  ),
                 ),
               ),
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: 10),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   child: Center(
                     child: Text(
                       'Powered by PODCASTINDEX',
                       style: GoogleFonts.quicksand(
-                        color: Colors.red,
-                        textStyle: TextStyle(fontSize: 15),
+                        color: context.onSurfaceVariant,
+                        textStyle: const TextStyle(fontSize: 13),
                       ),
                     ),
                   ),
-                  // Image(
-                  //   image: AssetImage('assets/podcastindex.png'),
-                  //   height: 15,
-                  // ),
                 ),
               ),
             ],
@@ -822,13 +847,16 @@ class SearchResult extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var searchState = context.read<SearchState>();
+    final searchState = context.read<SearchState>();
     return Column(
       mainAxisAlignment: MainAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         ListTile(
-          contentPadding: EdgeInsets.fromLTRB(20, 10, 20, 10),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 8,
+          ),
           onTap: () {
             searchState.selectedPodcast = onlinePodcast;
           },
@@ -838,15 +866,15 @@ class SearchResult extends StatelessWidget {
               height: 50.0,
               width: 50.0,
               memCacheWidth: cacheDimension(context, 50),
-              fit: BoxFit.fitWidth,
+              fit: BoxFit.cover,
               alignment: Alignment.center,
-              imageUrl: onlinePodcast!.image!,
+              imageUrl: onlinePodcast!.image ?? '',
               progressIndicatorBuilder: (context, url, downloadProgress) =>
                   Container(
                     height: 50,
                     width: 50,
                     alignment: Alignment.center,
-                    color: context.primaryColorDark,
+                    color: context.surfaceContainerHighest,
                     child: SizedBox(
                       width: 20,
                       height: 2,
@@ -859,16 +887,29 @@ class SearchResult extends StatelessWidget {
                 width: 50,
                 height: 50,
                 alignment: Alignment.center,
-                color: context.primaryColorDark,
-                child: Icon(Icons.error),
+                color: context.surfaceContainerHighest,
+                child: Icon(
+                  Icons.podcasts,
+                  color: context.onSurfaceVariant,
+                ),
               ),
             ),
           ),
-          title: Text(onlinePodcast!.title!),
+          title: Text(
+            onlinePodcast!.title ?? '',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: context.textTheme.bodyLarge?.copyWith(
+              fontWeight: FontWeight.w500,
+            ),
+          ),
           subtitle: Text(
             onlinePodcast!.publisher ?? '',
-            maxLines: 3,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
+            style: context.textTheme.bodySmall?.copyWith(
+              color: context.onSurfaceVariant,
+            ),
           ),
           trailing: SubscribeButton(onlinePodcast),
         ),
@@ -898,23 +939,16 @@ enum SlideDirection { up, down }
 
 class _SearchResultDetailState extends State<SearchResultDetail>
     with SingleTickerProviderStateMixin {
-  /// Animation value.
-  double? _initSize;
-
-  /// Gesture tap start position.
-  late double _startdy;
-
-  /// Height of first open.
-  double? _minHeight;
-
-  /// Gesture move.
+  late double _maxHeight;
+  late double _minHeight;
+  late double _currentHeight;
+  double _dragStartDy = 0;
+  double _dragStartHeight = 0;
   double _move = 0;
+  SlideDirection _slideDirection = SlideDirection.up;
 
   late AnimationController _controller;
-  late Animation _animation;
-
-  /// Gesture scroll direction.
-  SlideDirection? _slideDirection;
+  late Animation<double> _animation;
 
   /// Search offset.
   int? _nextEpisdoeDate = DateTime.now().millisecondsSinceEpoch;
@@ -930,32 +964,61 @@ class _SearchResultDetailState extends State<SearchResultDetail>
   @override
   void initState() {
     super.initState();
-
     _searchFuture = widget.searchEngine == SearchEngine.listenNotes
         ? _getListenNotesEpisodes(
             id: widget.onlinePodcast.id,
             nextEpisodeDate: _nextEpisdoeDate,
           )
         : _getIndexEpisodes(id: widget.onlinePodcast.rss);
-    _minHeight = widget.maxHeight! / 2;
-    _initSize = _minHeight;
-    _slideDirection = SlideDirection.up;
+    _maxHeight = math.max(widget.maxHeight ?? 500.0, 200.0);
+    _minHeight = (_maxHeight * 0.55).clamp(180.0, _maxHeight);
+    _currentHeight = _minHeight;
     _controller =
-        AnimationController(vsync: this, duration: Duration(milliseconds: 200))
-          ..addListener(() {
-            if (mounted) setState(() {});
-          });
-    _animation = Tween<double>(
-      begin: 170,
-      end: _minHeight,
-    ).animate(_controller);
-    _controller.forward();
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 220),
+        )..addListener(() {
+          if (mounted) {
+            setState(() {
+              _currentHeight = _animation.value.clamp(0.0, _maxHeight);
+            });
+          }
+        });
+    _animateTo(from: 0.0, to: _minHeight);
+  }
+
+  @override
+  void didUpdateWidget(covariant SearchResultDetail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final updatedMax = math.max(widget.maxHeight ?? 500.0, 200.0);
+    if (updatedMax != _maxHeight) {
+      _maxHeight = updatedMax;
+      _minHeight = (_maxHeight * 0.55).clamp(180.0, _maxHeight);
+      _currentHeight = _currentHeight.clamp(0.0, _maxHeight);
+    }
   }
 
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  void _animateTo({
+    required double from,
+    required double to,
+    VoidCallback? onComplete,
+  }) {
+    final clampedFrom = from.clamp(0.0, _maxHeight);
+    final clampedTo = to.clamp(0.0, _maxHeight);
+    _animation = Tween<double>(begin: clampedFrom, end: clampedTo).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    );
+    _controller.forward(from: 0.0).whenCompleteOrCancel(() {
+      if (mounted && onComplete != null) {
+        onComplete();
+      }
+    });
   }
 
   Future<List<OnlineEpisode>> _getListenNotesEpisodes({
@@ -967,17 +1030,23 @@ class _SearchResultDetailState extends State<SearchResultDetail>
       id: id,
       nextEpisodeDate: nextEpisodeDate,
     );
-    if (searchResult == null) return _episodeList;
+    if (searchResult == null) {
+      _loading = false;
+      return _episodeList;
+    }
     _nextEpisdoeDate = searchResult.nextEpisodeDate;
     _episodeList.addAll(
       searchResult.episodes?.whereType<OnlineEpisode>() ?? const [],
     );
     _loading = false;
-    return _episodeList;
+    return List<OnlineEpisode>.from(_episodeList);
   }
 
   Future<List<OnlineEpisode>> _getIndexEpisodes({String? id}) async {
-    if (id == null || id.isEmpty) return _episodeList;
+    if (id == null || id.isEmpty) {
+      _loading = false;
+      return _episodeList;
+    }
     final searchEngine = PodcastsIndexSearch();
     final searchResult = await searchEngine.fetchEpisode(rssUrl: id);
     final episodes =
@@ -986,125 +1055,101 @@ class _SearchResultDetailState extends State<SearchResultDetail>
       _episodeList.add(episode.toOnlineEpisode);
     }
     _loading = false;
-    return _episodeList;
+    return List<OnlineEpisode>.from(_episodeList);
   }
 
   void _start(DragStartDetails event) {
-    setState(() {
-      _startdy = event.localPosition.dy;
-      _animation = Tween<double>(
-        begin: _initSize,
-        end: _initSize,
-      ).animate(_controller);
-    });
-    _controller.forward();
+    _controller.stop();
+    _dragStartDy = event.globalPosition.dy;
+    _dragStartHeight = _currentHeight;
+    _move = 0;
   }
 
   void _update(DragUpdateDetails event) {
+    _move = _dragStartDy - event.globalPosition.dy;
+    _slideDirection = _move >= 0 ? SlideDirection.up : SlideDirection.down;
     setState(() {
-      _move = _startdy - event.localPosition.dy;
-      _animation = Tween<double>(
-        begin: _initSize,
-        end: _initSize! + _move,
-      ).animate(_controller);
-      _slideDirection = _move > 0 ? SlideDirection.up : SlideDirection.down;
+      _currentHeight = (_dragStartHeight + _move).clamp(0.0, _maxHeight);
     });
-    _controller.forward();
   }
 
   void _end() {
     if (_slideDirection == SlideDirection.up) {
-      if (_move > 20) {
-        setState(() {
-          _animation = Tween<double>(
-            begin: _animation.value,
-            end: widget.maxHeight,
-          ).animate(_controller);
-          _initSize = widget.maxHeight;
-        });
-        _controller.forward();
+      final target = _move > 24 ? _maxHeight : _minHeight;
+      _animateTo(from: _currentHeight, to: target);
+    } else {
+      if (_currentHeight < _minHeight * 0.65) {
+        _animateTo(
+          from: _currentHeight,
+          to: 0.0,
+          onComplete: () => context.read<SearchState>().clearSelect(),
+        );
+      } else if (_move < -50 && _currentHeight > _minHeight) {
+        _animateTo(from: _currentHeight, to: _minHeight);
       } else {
-        setState(() {
-          _animation = Tween<double>(
-            begin: _animation.value,
-            end: _minHeight,
-          ).animate(_controller);
-          _initSize = _minHeight;
-        });
-        _controller.forward();
-      }
-    } else if (_slideDirection == SlideDirection.down) {
-      if (_move > -50) {
-        setState(() {
-          _animation = Tween<double>(
-            begin: _animation.value,
-            end: _animation.value > _minHeight ? widget.maxHeight : _minHeight,
-          ).animate(_controller);
-          _initSize = _animation.value > _minHeight
-              ? widget.maxHeight
-              : _minHeight;
-        });
-        _controller.forward();
-      } else {
-        setState(() {
-          _animation = Tween<double>(
-            begin: _animation.value,
-            end: _animation.value > _minHeight! - 50 ? _minHeight : 1,
-          ).animate(_controller);
-          _initSize = _animation.value > _minHeight! - 50 ? _minHeight : 100;
-        });
-        _controller.forward();
-        if (_animation.value < _minHeight! - 50) {
-          context.read<SearchState>().clearSelect();
-        }
+        final target = _currentHeight > (_minHeight + _maxHeight) / 2
+            ? _maxHeight
+            : _minHeight;
+        _animateTo(from: _currentHeight, to: target);
       }
     }
   }
 
   Widget _episodesList() {
+    final isExpanded = _currentHeight >= _maxHeight - 2;
     return FutureBuilder<List<OnlineEpisode>>(
       future: _searchFuture,
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                context.s.updateFailed,
+                style: context.textTheme.bodyMedium?.copyWith(
+                  color: context.onSurfaceVariant,
+                ),
+              ),
+            ),
+          );
+        }
         if (snapshot.hasData) {
-          var content = snapshot.data!;
+          final content = snapshot.data!;
+          final canLoadMore = widget.searchEngine == SearchEngine.listenNotes;
           return ListView.builder(
-            physics: _animation.value != widget.maxHeight
-                ? NeverScrollableScrollPhysics()
-                : null,
-            itemCount: content.length + 1,
+            physics: isExpanded ? null : const NeverScrollableScrollPhysics(),
+            itemCount: content.length + (canLoadMore ? 1 : 0),
             itemBuilder: (context, index) {
               if (index == content.length) {
                 return Container(
-                  padding: const EdgeInsets.only(top: 10.0, bottom: 20.0),
+                  padding: const EdgeInsets.only(top: 10.0, bottom: 24.0),
                   alignment: Alignment.center,
-                  child: SizedBox(
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        side: BorderSide(color: context.accentColor),
-                        disabledForegroundColor: context.accentColor
-                            .withValues(alpha: 0.5)
-                            .withValues(alpha: 0.38),
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(color: context.accentColor),
+                      disabledForegroundColor: context.accentColor.withValues(
+                        alpha: 0.38,
                       ),
-                      child: _loading
-                          ? SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(context.s.loadMore),
-                      onPressed: () {
-                        if (widget.searchEngine == SearchEngine.listenNotes &&
-                            !_loading) {
-                          setState(() {
-                            _loading = true;
-                            _searchFuture = _getListenNotesEpisodes(
-                              id: widget.onlinePodcast.id,
-                              nextEpisodeDate: _nextEpisdoeDate,
-                            );
-                          });
-                        }
-                      },
+                      shape: const StadiumBorder(),
                     ),
+                    onPressed: _loading
+                        ? null
+                        : () {
+                            setState(() {
+                              _loading = true;
+                              _searchFuture = _getListenNotesEpisodes(
+                                id: widget.onlinePodcast.id,
+                                nextEpisodeDate: _nextEpisdoeDate,
+                              );
+                            });
+                          },
+                    child: _loading
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(context.s.loadMore),
                   ),
                 );
               }
@@ -1112,11 +1157,20 @@ class _SearchResultDetailState extends State<SearchResultDetail>
               final duration = episode.length ?? 0;
               final published = episode.pubDate?.toDate(context) ?? '';
               return ListTile(
-                title: Text(episode.title ?? ''),
+                title: Text(
+                  episode.title ?? '',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 tileColor: Colors.transparent,
                 subtitle: Text(
-                  duration == 0 ? published : '${duration.toTime} | $published',
-                  style: TextStyle(color: context.accentColor),
+                  duration == 0
+                      ? published
+                      : '${duration.toTime} · $published',
+                  style: TextStyle(
+                    color: context.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
                 ),
                 trailing: Selector<AudioPlayerNotifier, EpisodeBrief?>(
                   selector: (_, audio) => audio.episode,
@@ -1124,7 +1178,7 @@ class _SearchResultDetailState extends State<SearchResultDetail>
                     if (currentEpisode != null &&
                         currentEpisode.enclosureUrl == episode.audio) {
                       return Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 20),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: SizedBox(
                           width: 20,
                           height: 15,
@@ -1133,16 +1187,12 @@ class _SearchResultDetailState extends State<SearchResultDetail>
                       );
                     }
                     return TextButton(
-                      style: ButtonStyle(
-                        foregroundColor: WidgetStateProperty.all<Color>(
-                          context.accentColor,
+                      style: TextButton.styleFrom(
+                        foregroundColor: context.accentColor,
+                        overlayColor: context.accentColor.withValues(
+                          alpha: 0.12,
                         ),
-                        overlayColor: WidgetStateProperty.all<Color>(
-                          context.background.withValues(alpha: 0.3),
-                        ),
-                        padding: WidgetStateProperty.all<EdgeInsetsGeometry>(
-                          EdgeInsets.symmetric(horizontal: 2),
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                       ),
                       child: Text(context.s.play.toUpperCase()),
                       onPressed: () {
@@ -1158,7 +1208,7 @@ class _SearchResultDetailState extends State<SearchResultDetail>
             },
           );
         }
-        return Center(child: CircularProgressIndicator());
+        return const Center(child: CircularProgressIndicator());
       },
     );
   }
@@ -1172,180 +1222,262 @@ class _SearchResultDetailState extends State<SearchResultDetail>
     final metadata = [
       if (interval.isNotEmpty) interval,
       if (latestPublication.isNotEmpty) latestPublication,
-    ].join(' | ');
+    ].join(' · ');
     final imageUrl = widget.onlinePodcast.image;
+    final sheetHeight = _currentHeight.clamp(0.0, _maxHeight);
+    final isExpanded = sheetHeight >= _maxHeight - 2;
     return GestureDetector(
       onVerticalDragStart: _start,
       onVerticalDragUpdate: _update,
-      onVerticalDragEnd: (event) => _end(),
-      child: Container(
-        decoration: BoxDecoration(
-          color: context.primaryColor,
-          boxShadow: [
-            BoxShadow(
-              offset: Offset(0, -0.5),
-              blurRadius: 1,
-              color: Theme.of(context).brightness == Brightness.light
-                  ? Colors.grey[400]!.withValues(alpha: 0.5)
-                  : Colors.grey[800]!,
-            ),
-          ],
-        ),
-        height: _animation.value,
-        child: DefaultTabController(
-          length: 2,
-          child: Column(
-            children: [
-              SizedBox(
-                height: math.min(_animation.value, 120),
-                child: SingleChildScrollView(
-                  physics: const NeverScrollableScrollPhysics(),
-                  child: SizedBox(
-                    height: 120,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 8,
-                                  ),
-                                  child: Text(
-                                    widget.onlinePodcast.title ?? '',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: context.textTheme.headlineSmall,
-                                  ),
+      onVerticalDragEnd: (_) => _end(),
+      child: SizedBox(
+        height: sheetHeight,
+        child: Material(
+          color: context.surfaceContainerLow,
+          elevation: 8,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          clipBehavior: Clip.antiAlias,
+          child: DefaultTabController(
+            length: 2,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxHeight < 24) {
+                  return const SizedBox.shrink();
+                }
+                return Column(
+                  children: [
+                    // Drag handle + close button
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 4, 0),
+                      child: Row(
+                        children: [
+                          const SizedBox(width: 40),
+                          Expanded(
+                            child: Center(
+                              child: Container(
+                                width: 36,
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: context.outlineVariant,
+                                  borderRadius: BorderRadius.circular(2),
                                 ),
-                                Text(
-                                  metadata,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.fade,
-                                  style: TextStyle(color: context.accentColor),
-                                ),
-                                SubscribeButton(widget.onlinePodcast),
-                              ],
+                              ),
                             ),
                           ),
-                        ),
-                        if (imageUrl != null && imageUrl.isNotEmpty)
-                          CachedNetworkImage(
-                            height: 120.0,
-                            width: 120,
-                            memCacheWidth: cacheDimension(context, 120),
-                            fit: BoxFit.fitWidth,
-                            alignment: Alignment.center,
-                            imageUrl: imageUrl,
-                            fadeInDuration: Duration.zero,
-                            placeholderFadeInDuration: Duration.zero,
-                            progressIndicatorBuilder:
-                                (context, url, downloadProgress) => Container(
-                                  height: 120,
-                                  width: 120,
-                                  alignment: Alignment.center,
-                                  color: context.primaryColorDark,
-                                  child: SizedBox(
-                                    width: 40,
-                                    height: 2,
-                                    child: LinearProgressIndicator(
-                                      value: downloadProgress.progress,
+                          IconButton(
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).closeButtonTooltip,
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              Icons.close,
+                              size: 20,
+                              color: context.onSurfaceVariant,
+                            ),
+                            onPressed: () =>
+                                context.read<SearchState>().clearSelect(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Flexible(
+                      flex: 0,
+                      child: SingleChildScrollView(
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 0, 16, 12),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          widget.onlinePodcast.title ?? '',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style:
+                                              context.textTheme.headlineSmall,
+                                        ),
+                                        if (metadata.isNotEmpty) ...[
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            metadata,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: context.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color:
+                                                      context.onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ],
+                                        const SizedBox(height: 10),
+                                        SubscribeButton(widget.onlinePodcast),
+                                      ],
                                     ),
                                   ),
-                                ),
-                            errorWidget: (context, url, error) => Container(
-                              width: 120,
-                              height: 120,
-                              alignment: Alignment.center,
-                              color: context.primaryColorDark,
-                              child: Icon(Icons.error),
+                                  const SizedBox(width: 14),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child:
+                                        imageUrl != null && imageUrl.isNotEmpty
+                                        ? CachedNetworkImage(
+                                            height: 96.0,
+                                            width: 96.0,
+                                            memCacheWidth: cacheDimension(
+                                              context,
+                                              96,
+                                            ),
+                                            fit: BoxFit.cover,
+                                            alignment: Alignment.center,
+                                            imageUrl: imageUrl,
+                                            fadeInDuration: Duration.zero,
+                                            placeholderFadeInDuration:
+                                                Duration.zero,
+                                            progressIndicatorBuilder:
+                                                (
+                                                  context,
+                                                  url,
+                                                  downloadProgress,
+                                                ) => Container(
+                                                  height: 96,
+                                                  width: 96,
+                                                  alignment: Alignment.center,
+                                                  color: context
+                                                      .surfaceContainerHighest,
+                                                  child: SizedBox(
+                                                    width: 36,
+                                                    height: 2,
+                                                    child:
+                                                        LinearProgressIndicator(
+                                                          value:
+                                                              downloadProgress
+                                                                  .progress,
+                                                        ),
+                                                  ),
+                                                ),
+                                            errorWidget:
+                                                (context, url, error) =>
+                                                    Container(
+                                                      width: 96,
+                                                      height: 96,
+                                                      alignment:
+                                                          Alignment.center,
+                                                      color: context
+                                                          .surfaceContainerHighest,
+                                                      child: Icon(
+                                                        Icons.podcasts,
+                                                        color: context
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                    ),
+                                          )
+                                        : Container(
+                                            width: 96,
+                                            height: 96,
+                                            alignment: Alignment.center,
+                                            color:
+                                                context.surfaceContainerHighest,
+                                            child: Icon(
+                                              Icons.podcasts,
+                                              color: context.onSurfaceVariant,
+                                            ),
+                                          ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          )
-                        else
-                          Container(
-                            width: 120,
-                            height: 120,
-                            alignment: Alignment.center,
-                            color: context.primaryColorDark,
-                            child: Icon(Icons.podcasts),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (_animation.value > 120)
-                SizedBox(
-                  height: math.min(_animation.value - 120, 50),
-                  child: SingleChildScrollView(
-                    physics: const NeverScrollableScrollPhysics(),
-                    child: SizedBox(
-                      height: 50,
-                      child: TabBar(
-                        indicatorColor: context.accentColor,
-                        labelColor: context.textColor,
-                        indicatorWeight: 3,
-                        indicatorSize: TabBarIndicatorSize.label,
-                        tabs: [
-                          Text(s.homeToprightMenuAbout),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(s.episode(2)),
-                              SizedBox(width: 2),
-                              if ((widget.onlinePodcast.count ?? 0) > 0)
-                                Container(
-                                  padding: const EdgeInsets.only(
-                                    left: 5,
-                                    right: 5,
-                                    top: 2,
-                                    bottom: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: context.accentColor,
-                                    borderRadius: BorderRadius.circular(100),
-                                  ),
-                                  child: Text(
-                                    widget.onlinePodcast.count.toString(),
-                                    style: TextStyle(color: Colors.white),
+                            TabBar(
+                              indicatorColor: context.accentColor,
+                              labelColor: context.textColor,
+                              unselectedLabelColor: context.onSurfaceVariant,
+                              indicatorWeight: 3,
+                              indicatorSize: TabBarIndicatorSize.label,
+                              tabs: [
+                                Tab(text: s.homeToprightMenuAbout),
+                                Tab(
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(s.episode(2)),
+                                      if ((widget.onlinePodcast.count ?? 0) >
+                                          0) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: context.accentColor,
+                                            borderRadius: BorderRadius.circular(
+                                              100,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            widget.onlinePodcast.count
+                                                .toString(),
+                                            style: TextStyle(
+                                              color: context.onPrimary,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
-                            ],
-                          ),
-                        ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              Expanded(
-                child: Container(
-                  color: context.background,
-                  child: TabBarView(
-                    children: [
-                      ListView(
-                        physics: _animation.value != widget.maxHeight
-                            ? NeverScrollableScrollPhysics()
-                            : null,
-                        children: [
-                          Html(
-                            onLinkTap: (url, _, _) {
-                              if (url != null) url.launchUrl;
-                            },
-                            style: {'a': Style(color: context.accentColor)},
-                            shrinkWrap: true,
-                            data: widget.onlinePodcast.description ?? '',
-                          ),
-                        ],
+                    Expanded(
+                      child: Container(
+                        color: context.background,
+                        child: TabBarView(
+                          children: [
+                            ListView(
+                              physics: isExpanded
+                                  ? null
+                                  : const NeverScrollableScrollPhysics(),
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              children: [
+                                Html(
+                                  onLinkTap: (url, _, _) {
+                                    if (url != null) url.launchUrl;
+                                  },
+                                  style: {
+                                    'html': Style(
+                                      padding: HtmlPaddings.symmetric(
+                                        horizontal: 16,
+                                      ),
+                                    ),
+                                    'a': Style(color: context.accentColor),
+                                  },
+                                  shrinkWrap: true,
+                                  data: widget.onlinePodcast.description ?? '',
+                                ),
+                              ],
+                            ),
+                            _episodesList(),
+                          ],
+                        ),
                       ),
-                      _episodesList(),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -1361,7 +1493,7 @@ class SubscribeButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.s;
     void subscribePodcast(OnlinePodcast podcast) {
-      var item = SubscribeItem(
+      final item = SubscribeItem(
         podcast.rss,
         podcast.title,
         imgUrl: podcast.image,
@@ -1374,51 +1506,49 @@ class SubscribeButton extends StatelessWidget {
     return Selector<SearchState, bool>(
       selector: (_, searchState) => searchState.isSubscribed(onlinePodcast),
       builder: (context, subscribed, _) {
-        return !subscribed
-            ? ButtonTheme(
-                height: 32,
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: context.accentColor),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(100.0),
-                      side: BorderSide(color: context.accentColor),
-                    ),
-                    disabledForegroundColor: context.accentColor
-                        .withValues(alpha: 0.5)
-                        .withValues(alpha: 0.38),
-                  ),
-                  child: Text(
-                    s.subscribe,
-                    style: TextStyle(color: context.accentColor),
-                  ),
-                  onPressed: () {
+        if (!subscribed) {
+          return OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: context.accentColor,
+              side: BorderSide(color: context.accentColor),
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: const StadiumBorder(),
+            ),
+            onPressed: onlinePodcast == null
+                ? null
+                : () {
                     Fluttertoast.showToast(
                       msg: s.podcastSubscribed,
                       gravity: ToastGravity.BOTTOM,
                     );
                     subscribePodcast(onlinePodcast!);
-                    context.read<SearchState>().addPodcast(onlinePodcast);
                   },
-                ),
-              )
-            : ButtonTheme(
-                height: 32,
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: context.accentColor.withValues(alpha: 0.5),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(100.0),
-                      side: BorderSide(color: Colors.grey[500]!),
-                    ),
-                    side: BorderSide(color: Colors.grey[500]!),
-                    // disabledTextColor: Colors.grey[500],
-                    // disabledBorderColor: Colors.grey[500],
-                  ),
-                  child: Text(s.subscribe),
-                  onPressed: () {},
-                ),
-              );
+            child: Text(
+              s.subscribe,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          );
+        }
+        return FilledButton.tonalIcon(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 34),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            disabledBackgroundColor: context.surfaceContainerHighest,
+            disabledForegroundColor: context.onSurfaceVariant,
+            shape: const StadiumBorder(),
+          ),
+          icon: const Icon(Icons.check, size: 15),
+          label: Text(
+            s.subscribe,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onPressed: null,
+        );
       },
     );
   }
@@ -1443,17 +1573,16 @@ class PodcastSlideup extends StatelessWidget {
               Positioned.fill(
                 child: GestureDetector(
                   onTap: searchState.clearSelect,
-                  child: Container(
-                    color: context.background.withValues(alpha: 0.9),
-                  ),
+                  child: Container(color: Colors.black54),
                 ),
               ),
             if (selectedPodcast != null)
               LayoutBuilder(
-                builder: (context, constrants) => SearchResultDetail(
+                builder: (context, constraints) => SearchResultDetail(
                   selectedPodcast,
-                  maxHeight: constrants.maxHeight,
+                  maxHeight: constraints.maxHeight,
                   isSubscribed: subscribed.contains(selectedPodcast),
+                  searchEngine: searchEngine,
                 ),
               ),
           ],
@@ -1469,24 +1598,25 @@ class PodcastAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 50,
+      height: 56,
+      width: 56,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(25.0),
+        borderRadius: BorderRadius.circular(28.0),
         child: CachedNetworkImage(
-          height: 50.0,
-          width: 50.0,
-          memCacheWidth: cacheDimension(context, 50),
-          fit: BoxFit.fitWidth,
+          height: 56.0,
+          width: 56.0,
+          memCacheWidth: cacheDimension(context, 56),
+          fit: BoxFit.cover,
           alignment: Alignment.center,
-          imageUrl: podcast.image!,
+          imageUrl: podcast.image ?? '',
           cacheManager: CustomCacheManager(),
           placeholderFadeInDuration: Duration.zero,
           progressIndicatorBuilder: (context, url, downloadProgress) =>
               Container(
-                height: 50,
-                width: 50,
+                height: 56,
+                width: 56,
                 alignment: Alignment.center,
-                color: context.primaryColorDark,
+                color: context.surfaceContainerHighest,
                 child: SizedBox(
                   width: 20,
                   height: 2,
@@ -1496,11 +1626,11 @@ class PodcastAvatar extends StatelessWidget {
                 ),
               ),
           errorWidget: (context, url, error) => Container(
-            width: 50,
-            height: 50,
+            width: 56,
+            height: 56,
             alignment: Alignment.center,
-            color: context.primaryColorDark,
-            child: Icon(Icons.error),
+            color: context.surfaceContainerHighest,
+            child: Icon(Icons.podcasts, color: context.onSurfaceVariant),
           ),
         ),
       ),

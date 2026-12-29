@@ -1,30 +1,62 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:tsacdop/state/setting_state.dart';
 
+import '../environment.dart';
 import '../local_storage/key_value_storage.dart';
 import '../service/search_api.dart';
 import '../state/audio_state.dart';
+import '../state/setting_state.dart';
 import '../util/extension_helper.dart';
 import '../widgets/custom_dropdown.dart';
 import '../widgets/custom_widget.dart';
 import '../widgets/episodegrid.dart';
-import '../environment.dart';
 import 'popup_menu.dart';
 
 class LayoutSetting extends StatefulWidget {
   const LayoutSetting({super.key});
 
   @override
-  _LayoutSettingState createState() => _LayoutSettingState();
+  State<LayoutSetting> createState() => _LayoutSettingState();
 }
 
 class _LayoutSettingState extends State<LayoutSetting> {
+  final _hideDiscoveryStorage = KeyValueStorage(hidePodcastDiscoveryKey);
+  final _hideListenedStorage = KeyValueStorage(hideListenedKey);
+  final _searchEngineStorage = KeyValueStorage(searchEngineKey);
+
+  late Future<bool> _hideDiscoveryFuture;
+  late Future<SearchEngine> _searchEngineFuture;
+  late Future<bool> _hideListenedFuture;
+  late final Map<String, Future<Layout>> _layoutFutures;
+
+  @override
+  void initState() {
+    super.initState();
+    _hideDiscoveryFuture = _getHideDiscovery();
+    _searchEngineFuture = _getSearchEngine();
+    _hideListenedFuture = _getHideListened();
+    _layoutFutures = {
+      podcastLayoutKey: _getLayout(podcastLayoutKey),
+      recentLayoutKey: _getLayout(recentLayoutKey),
+      favLayoutKey: _getLayout(favLayoutKey),
+      downloadLayoutKey: _getLayout(downloadLayoutKey),
+    };
+  }
+
+  Widget _sectionHeader(BuildContext context, String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+    child: Text(
+      title,
+      style: context.textTheme.titleSmall?.copyWith(color: context.accentColor),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    var audio = Provider.of<AudioPlayerNotifier>(context, listen: false);
+    final audio = Provider.of<AudioPlayerNotifier>(context, listen: false);
+    final hasSearchApi = environment['apiKey'] != '';
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: context.overlay,
       child: Scaffold(
@@ -33,293 +65,273 @@ class _LayoutSettingState extends State<LayoutSetting> {
           title: Text(s.settingsLayout),
           leading: CustomBackButton(),
           elevation: 0,
-          backgroundColor: context.primaryColor,
+          scrolledUnderElevation: 0,
+          backgroundColor: context.background,
         ),
-        body: SingleChildScrollView(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              Padding(padding: EdgeInsets.all(10.0)),
-              Container(
-                height: 30.0,
-                padding: const EdgeInsets.symmetric(horizontal: 70),
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  s.settingsPopupMenu,
-                  style: context.textTheme.bodyLarge!.copyWith(
-                    color: context.accentColor,
+        body: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _sectionHeader(context, s.settingsPopupMenu),
+                ListTile(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => PopupMenuSetting()),
                   ),
-                ),
-              ),
-              ListTile(
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => PopupMenuSetting()),
-                ),
-                contentPadding: EdgeInsets.only(left: 70.0, right: 20),
-                title: Text(s.settingsPopupMenu),
-                subtitle: Text(s.settingsPopupMenuDes),
-              ),
-              Divider(height: 1),
-              Padding(padding: EdgeInsets.all(10.0)),
-              Container(
-                height: 30.0,
-                padding: EdgeInsets.symmetric(horizontal: 70),
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  s.player,
-                  style: Theme.of(context).textTheme.bodyLarge!
-                      .copyWith(color: context.accentColor),
-                ),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.fromLTRB(70, 10, 10, 10),
-                title: Text(s.settingsPlayerHeight),
-                subtitle: Text(s.settingsPlayerHeightDes),
-                trailing: Selector<AudioPlayerNotifier, PlayerHeight?>(
-                  selector: (_, audio) => audio.playerHeight,
-                  builder: (_, data, _) => MyDropdownButton(
-                    hint: Text(_getHeightString(data)),
-                    underline: Center(),
-                    elevation: 1,
-                    value: data!.index,
-                    items: <int>[0, 1, 2].map<DropdownMenuItem<int>>((e) {
-                      return DropdownMenuItem<int>(
-                        value: e,
-                        child: Text(_getHeightString(PlayerHeight.values[e])),
-                      );
-                    }).toList(),
-                    onChanged: (dynamic index) =>
-                        audio.setPlayerHeight = PlayerHeight.values[index],
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
                   ),
+                  title: Text(s.settingsPopupMenu),
+                  subtitle: Text(s.settingsPopupMenuDes),
                 ),
-              ),
-              if (environment['apiKey'] != '') Divider(height: 1),
-              if (environment['apiKey'] != '')
-                Padding(padding: EdgeInsets.all(10.0)),
-              if (environment['apiKey'] != '')
-                Container(
-                  height: 30.0,
-                  padding: EdgeInsets.symmetric(horizontal: 70),
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    s.search,
-                    style: context.textTheme.bodyLarge!.copyWith(
-                      color: context.accentColor,
-                    ),
+                const Divider(height: 1),
+                _sectionHeader(context, s.player),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
                   ),
-                ),
-              if (environment['apiKey'] != '')
-                FutureBuilder<bool>(
-                  future: _getHideDiscovery(),
-                  initialData: false,
-                  builder: (context, snapshot) => ListTile(
-                    contentPadding: EdgeInsets.fromLTRB(70, 10, 10, 10),
-                    onTap: () => _saveHideDiscovery(!snapshot.data!),
-                    title: Text(s.hidePodcastDiscovery),
-                    subtitle: Text(s.hidePodcastDiscoveryDes),
-                    trailing: Transform.scale(
-                      scale: 0.9,
-                      child: Switch(
-                        value: snapshot.data!,
-                        onChanged: _saveHideDiscovery,
-                      ),
-                    ),
-                  ),
-                ),
-              if (environment['apiKey'] != '')
-                FutureBuilder(
-                  future: _getSearchEngine(),
-                  initialData: SearchEngine.listenNotes,
-                  builder: (context, snapshot) => ListTile(
-                    contentPadding: EdgeInsets.fromLTRB(70, 10, 10, 10),
-                    title: Text(s.defaultSearchEngine),
-                    subtitle: Text(s.defaultSearchEngineDes),
-                    trailing: MyDropdownButton(
-                      hint: Text(''),
-                      underline: Center(),
+                  title: Text(s.settingsPlayerHeight),
+                  subtitle: Text(s.settingsPlayerHeightDes),
+                  trailing: Selector<AudioPlayerNotifier, PlayerHeight>(
+                    selector: (_, audio) =>
+                        audio.playerHeight ?? PlayerHeight.short,
+                    builder: (_, data, _) => MyDropdownButton<int>(
+                      hint: Text(_getHeightString(data)),
+                      underline: const SizedBox.shrink(),
                       elevation: 1,
-                      value: snapshot.data,
-                      items: [
-                        DropdownMenuItem<SearchEngine>(
-                          value: SearchEngine.podcastIndex,
-                          child: Text('Podcastindex'),
-                        ),
-                        DropdownMenuItem<SearchEngine>(
-                          value: SearchEngine.listenNotes,
-                          child: Text('ListenNotes'),
-                        ),
-                      ],
-                      onChanged: (dynamic value) => _saveSearchEngine(value),
+                      value: data.index,
+                      items: const <int>[0, 1, 2].map<DropdownMenuItem<int>>((
+                        e,
+                      ) {
+                        return DropdownMenuItem<int>(
+                          value: e,
+                          child: Text(_getHeightString(PlayerHeight.values[e])),
+                        );
+                      }).toList(),
+                      onChanged: (int index) =>
+                          audio.setPlayerHeight = PlayerHeight.values[index],
                     ),
                   ),
                 ),
-              Divider(height: 1),
-              SizedBox(height: 20),
-              Container(
-                height: 30.0,
-                padding: EdgeInsets.symmetric(horizontal: 70),
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Default page',
-                  style: context.textTheme.bodyLarge!.copyWith(
-                    color: context.accentColor,
+                if (hasSearchApi) ...[
+                  const Divider(height: 1),
+                  _sectionHeader(context, s.search),
+                  FutureBuilder<bool>(
+                    future: _hideDiscoveryFuture,
+                    initialData: false,
+                    builder: (context, snapshot) {
+                      final value = snapshot.data ?? false;
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        onTap: () => _saveHideDiscovery(!value),
+                        title: Text(s.hidePodcastDiscovery),
+                        subtitle: Text(s.hidePodcastDiscoveryDes),
+                        trailing: Switch(
+                          value: value,
+                          onChanged: _saveHideDiscovery,
+                        ),
+                      );
+                    },
                   ),
-                ),
-              ),
-              Selector<SettingState, bool?>(
-                selector: (_, setting) => setting.openPlaylistDefault,
-                builder: (_, data, _) {
-                  return ListTile(
-                    contentPadding: EdgeInsets.fromLTRB(70, 10, 10, 10),
+                  FutureBuilder<SearchEngine>(
+                    future: _searchEngineFuture,
+                    initialData: SearchEngine.listenNotes,
+                    builder: (context, snapshot) {
+                      final value = snapshot.data ?? SearchEngine.listenNotes;
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        title: Text(s.defaultSearchEngine),
+                        subtitle: Text(s.defaultSearchEngineDes),
+                        trailing: MyDropdownButton<SearchEngine>(
+                          hint: const SizedBox.shrink(),
+                          underline: const SizedBox.shrink(),
+                          elevation: 1,
+                          value: value,
+                          items: const [
+                            DropdownMenuItem<SearchEngine>(
+                              value: SearchEngine.podcastIndex,
+                              child: Text('Podcastindex'),
+                            ),
+                            DropdownMenuItem<SearchEngine>(
+                              value: SearchEngine.listenNotes,
+                              child: Text('ListenNotes'),
+                            ),
+                          ],
+                          onChanged: (SearchEngine value) =>
+                              _saveSearchEngine(value),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+                const Divider(height: 1),
+                _sectionHeader(context, 'Default page'),
+                Selector<SettingState, bool>(
+                  selector: (_, setting) =>
+                      setting.openPlaylistDefault ?? false,
+                  builder: (_, data, _) => ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 4,
+                    ),
                     onTap: () =>
                         context.read<SettingState>().openPlaylistDefault =
                             !data,
-                    title: Text('Open playlist page by default'),
-                    subtitle: Text(
+                    title: const Text('Open playlist page by default'),
+                    subtitle: const Text(
                       'Open playlist page instead of homepage by default',
                     ),
-                    trailing: Transform.scale(
-                      scale: 0.9,
-                      child: Switch(
-                        value: data!,
-                        onChanged: (boo) =>
-                            context.read<SettingState>().openPlaylistDefault =
-                                boo,
-                      ),
+                    trailing: Switch(
+                      value: data,
+                      onChanged: (boo) =>
+                          context.read<SettingState>().openPlaylistDefault =
+                              boo,
                     ),
-                  );
-                },
-              ),
-              Selector<SettingState, bool?>(
-                selector: (_, setting) => setting.openAllPodcastDefalt,
-                builder: (_, data, _) {
-                  return ListTile(
-                    contentPadding: EdgeInsets.fromLTRB(70, 10, 10, 10),
+                  ),
+                ),
+                Selector<SettingState, bool>(
+                  selector: (_, setting) =>
+                      setting.openAllPodcastDefalt ?? false,
+                  builder: (_, data, _) => ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 4,
+                    ),
                     onTap: () =>
                         context.read<SettingState>().openAllPodcastDefault =
                             !data,
-                    title: Text('Open all podcasts page by default'),
-                    subtitle: Text(
+                    title: const Text('Open all podcasts page by default'),
+                    subtitle: const Text(
                       'Open all podcasts page instead of group page by default',
                     ),
-                    trailing: Transform.scale(
-                      scale: 0.9,
-                      child: Switch(
-                        value: data!,
-                        onChanged: (boo) =>
-                            context.read<SettingState>().openAllPodcastDefault =
-                                boo,
-                      ),
+                    trailing: Switch(
+                      value: data,
+                      onChanged: (boo) =>
+                          context.read<SettingState>().openAllPodcastDefault =
+                              boo,
                     ),
-                  );
-                },
-              ),
-              Divider(height: 1),
-              SizedBox(height: 20),
-              Container(
-                height: 30.0,
-                padding: EdgeInsets.symmetric(horizontal: 70),
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  s.settingsDefaultGrid,
-                  style: Theme.of(context).textTheme.bodyLarge!
-                      .copyWith(color: context.accentColor),
+                  ),
                 ),
-              ),
-              ListView(
-                physics: const NeverScrollableScrollPhysics(),
-                shrinkWrap: true,
-                scrollDirection: Axis.vertical,
-                children: <Widget>[
-                  FutureBuilder<bool>(
-                    future: _hideListened(),
-                    initialData: false,
-                    builder: (context, snapshot) => ListTile(
-                      contentPadding: EdgeInsets.only(left: 70, right: 10),
-                      onTap: () => _saveHideListened(!snapshot.data!),
-                      title: Text('Hide listened'),
-                      subtitle: Text('Hide listened episodes by default'),
-                      trailing: Transform.scale(
-                        scale: 0.9,
-                        child: Switch(
-                          value: snapshot.data!,
-                          onChanged: _saveHideListened,
-                        ),
+                const Divider(height: 1),
+                _sectionHeader(context, s.settingsDefaultGrid),
+                FutureBuilder<bool>(
+                  future: _hideListenedFuture,
+                  initialData: false,
+                  builder: (context, snapshot) {
+                    final value = snapshot.data ?? false;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 4,
                       ),
-                    ),
-                  ),
-                  _setDefaultGridView(
-                    context,
-                    text: s.settingsDefaultGridPodcast,
-                    key: podcastLayoutKey,
-                  ),
-                  _setDefaultGridView(
-                    context,
-                    text: s.settingsDefaultGridRecent,
-                    key: recentLayoutKey,
-                  ),
-                  _setDefaultGridView(
-                    context,
-                    text: s.settingsDefaultGridFavorite,
-                    key: favLayoutKey,
-                  ),
-                  _setDefaultGridView(
-                    context,
-                    text: s.settingsDefaultGridDownload,
-                    key: downloadLayoutKey,
-                  ),
-                ],
-              ),
-              Divider(height: 1),
-            ],
+                      onTap: () => _saveHideListened(!value),
+                      title: Text(s.hideListenedSetting),
+                      subtitle: const Text(
+                        'Hide listened episodes by default',
+                      ),
+                      trailing: Switch(
+                        value: value,
+                        onChanged: _saveHideListened,
+                      ),
+                    );
+                  },
+                ),
+                _setDefaultGridView(
+                  context,
+                  text: s.settingsDefaultGridPodcast,
+                  storageKey: podcastLayoutKey,
+                ),
+                _setDefaultGridView(
+                  context,
+                  text: s.settingsDefaultGridRecent,
+                  storageKey: recentLayoutKey,
+                ),
+                _setDefaultGridView(
+                  context,
+                  text: s.settingsDefaultGridFavorite,
+                  storageKey: favLayoutKey,
+                ),
+                _setDefaultGridView(
+                  context,
+                  text: s.settingsDefaultGridDownload,
+                  storageKey: downloadLayoutKey,
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  final _hideDiscoveyStorage = KeyValueStorage(hidePodcastDiscoveryKey);
   Future<Layout> _getLayout(String key) async {
     final keyValueStorage = KeyValueStorage(key);
     final layout = await keyValueStorage.getInt();
-    return Layout.values[layout];
+    final safeIndex = layout.clamp(0, Layout.values.length - 1);
+    return Layout.values[safeIndex];
   }
 
-  Future<bool> _getHideDiscovery() async {
-    return await _hideDiscoveyStorage.getBool(defaultValue: false);
+  Future<void> _saveLayout(String key, Layout option) async {
+    final storage = KeyValueStorage(key);
+    await storage.saveInt(option.index);
+    if (mounted) {
+      setState(() {
+        _layoutFutures[key] = Future.value(option);
+      });
+    }
   }
+
+  Future<bool> _getHideDiscovery() =>
+      _hideDiscoveryStorage.getBool(defaultValue: false);
 
   Future<void> _saveHideDiscovery(bool boo) async {
-    await _hideDiscoveyStorage.saveBool(boo);
-    if (mounted) setState(() {});
+    await _hideDiscoveryStorage.saveBool(boo);
+    if (mounted) {
+      setState(() {
+        _hideDiscoveryFuture = Future.value(boo);
+      });
+    }
   }
 
-  Future<bool> _hideListened() async {
-    final hideListenedStorage = KeyValueStorage(hideListenedKey);
-    final hideListened = await hideListenedStorage.getBool(defaultValue: false);
-    return hideListened;
-  }
+  Future<bool> _getHideListened() =>
+      _hideListenedStorage.getBool(defaultValue: false);
 
   Future<void> _saveHideListened(bool boo) async {
-    var hideListenedStorage = KeyValueStorage(hideListenedKey);
-    await hideListenedStorage.saveBool(boo);
-    if (mounted) setState(() {});
+    await _hideListenedStorage.saveBool(boo);
+    if (mounted) {
+      setState(() {
+        _hideListenedFuture = Future.value(boo);
+      });
+    }
   }
 
   Future<SearchEngine> _getSearchEngine() async {
-    final storage = KeyValueStorage(searchEngineKey);
-    final index = await storage.getInt();
-    return SearchEngine.values[index];
+    final index = await _searchEngineStorage.getInt();
+    final safeIndex = index.clamp(0, SearchEngine.values.length - 1);
+    return SearchEngine.values[safeIndex];
   }
 
   Future<void> _saveSearchEngine(SearchEngine engine) async {
-    final storage = KeyValueStorage(searchEngineKey);
-    await storage.saveInt(engine.index);
-    if (mounted) setState(() {});
+    await _searchEngineStorage.saveInt(engine.index);
+    if (mounted) {
+      setState(() {
+        _searchEngineFuture = Future.value(engine);
+      });
+    }
   }
 
-  String _getHeightString(PlayerHeight? mode) {
+  String _getHeightString(PlayerHeight mode) {
     final s = context.s;
     switch (mode) {
       case PlayerHeight.short:
@@ -328,119 +340,117 @@ class _LayoutSettingState extends State<LayoutSetting> {
         return s.playerHeightMed;
       case PlayerHeight.tall:
         return s.playerHeightTall;
-      default:
-        return '';
     }
   }
 
   Widget _gridOptions(
     BuildContext context, {
-    required String key,
-    Layout? layout,
-    Layout? option,
-    double? scale,
-    BorderRadiusGeometry? borderRadius,
-  }) => Padding(
-    padding: const EdgeInsets.only(top: 10.0, bottom: 10.0),
-    child: InkWell(
-      onTap: () async {
-        var storage = KeyValueStorage(key);
-        await storage.saveInt(option!.index);
-        setState(() {});
-      },
-      borderRadius: borderRadius as BorderRadius?,
-      child: AnimatedContainer(
-        duration: Duration(milliseconds: 400),
-        height: 30,
-        width: 50,
-        decoration: BoxDecoration(
-          borderRadius: borderRadius,
-          color: layout == option
-              ? context.accentColor
-              : context.primaryColorDark,
-        ),
-        alignment: Alignment.center,
+    required String storageKey,
+    required Layout layout,
+    required Layout option,
+    required double scale,
+  }) {
+    final selected = layout == option;
+    return Material(
+      color: selected ? context.accentColor : context.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(10),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _saveLayout(storageKey, option),
+        borderRadius: BorderRadius.circular(10),
         child: SizedBox(
-          height: 10,
-          width: 30,
-          child: CustomPaint(
-            painter: LayoutPainter(
-              scale,
-              layout == option
-                  ? Colors.white
-                  : context.textTheme.bodyLarge!.color,
+          height: 34,
+          width: 48,
+          child: Center(
+            child: SizedBox(
+              height: 10,
+              width: 28,
+              child: CustomPaint(
+                painter: LayoutPainter(
+                  scale,
+                  selected ? context.onPrimary : context.onSurfaceVariant,
+                ),
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
-  Widget _setDefaultGrid(BuildContext context, {required String key}) {
+  Widget _setDefaultGrid(BuildContext context, {required String storageKey}) {
     return FutureBuilder<Layout>(
-      future: _getLayout(key),
+      future: _layoutFutures[storageKey],
       builder: (context, snapshot) {
-        return snapshot.hasData
-            ? Row(
-                mainAxisAlignment: MainAxisAlignment.start,
-                children: [
-                  _gridOptions(
-                    context,
-                    key: key,
-                    layout: snapshot.data,
-                    option: Layout.one,
-                    scale: 4,
-                    borderRadius: BorderRadius.only(
-                      bottomLeft: Radius.circular(5),
-                      topLeft: Radius.circular(5),
-                    ),
-                  ),
-                  _gridOptions(
-                    context,
-                    key: key,
-                    layout: snapshot.data,
-                    option: Layout.two,
-                    scale: 1,
-                  ),
-                  _gridOptions(
-                    context,
-                    key: key,
-                    layout: snapshot.data,
-                    option: Layout.three,
-                    scale: 0,
-                    borderRadius: BorderRadius.only(
-                      bottomRight: Radius.circular(5),
-                      topRight: Radius.circular(5),
-                    ),
-                  ),
-                ],
-              )
-            : Center();
+        final layout = snapshot.data;
+        if (layout == null) {
+          return const SizedBox(height: 34, width: 156);
+        }
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _gridOptions(
+              context,
+              storageKey: storageKey,
+              layout: layout,
+              option: Layout.one,
+              scale: 4,
+            ),
+            const SizedBox(width: 6),
+            _gridOptions(
+              context,
+              storageKey: storageKey,
+              layout: layout,
+              option: Layout.two,
+              scale: 1,
+            ),
+            const SizedBox(width: 6),
+            _gridOptions(
+              context,
+              storageKey: storageKey,
+              layout: layout,
+              option: Layout.three,
+              scale: 0,
+            ),
+          ],
+        );
       },
     );
   }
 
   Widget _setDefaultGridView(
     BuildContext context, {
-    String? text,
-    required String key,
+    required String text,
+    required String storageKey,
   }) {
     return Padding(
-      padding: EdgeInsets.only(left: 70.0, right: 20, bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       child: context.width > 360
           ? Row(
               children: [
-                Text(text!),
-                Spacer(),
-                _setDefaultGrid(context, key: key),
+                Expanded(
+                  child: Text(
+                    text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.textTheme.bodyLarge,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                _setDefaultGrid(context, storageKey: storageKey),
               ],
             )
           : Column(
-              mainAxisAlignment: MainAxisAlignment.start,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(text!),
-                _setDefaultGrid(context, key: key),
+                Text(
+                  text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.textTheme.bodyLarge,
+                ),
+                const SizedBox(height: 8),
+                _setDefaultGrid(context, storageKey: storageKey),
               ],
             ),
     );

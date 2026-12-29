@@ -5,103 +5,113 @@ import 'package:tuple/tuple.dart';
 
 import '../state/setting_state.dart';
 import '../util/extension_helper.dart';
-import '../widgets/custom_dropdown.dart';
 import '../widgets/custom_widget.dart';
 
 class SyncingSetting extends StatelessWidget {
   const SyncingSetting({super.key});
 
+  static const _intervals = <int>[1, 2, 4, 8, 24, 48];
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    var settings = Provider.of<SettingState>(context, listen: false);
+    final settings = Provider.of<SettingState>(context, listen: false);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: context.overlay,
       child: Scaffold(
+        backgroundColor: context.background,
         appBar: AppBar(
           title: Text(s.settingsSyncing),
           leading: CustomBackButton(),
           elevation: 0,
-          backgroundColor: Theme.of(context).primaryColor,
+          scrolledUnderElevation: 0,
+          backgroundColor: context.background,
         ),
-        body: SingleChildScrollView(
-          child: Selector<SettingState, Tuple2<bool?, int?>>(
-            selector: (_, settings) =>
-                Tuple2(settings.autoUpdate, settings.updateInterval),
-            builder: (_, data, _) => Column(
-              mainAxisAlignment: MainAxisAlignment.start,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(70, 20, 70, 10),
-                  child: Text(
-                    s.settingsSyncing,
-                    style: context.textTheme.bodyLarge!.copyWith(
-                      color: context.accentColor,
+        body: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Selector<SettingState, Tuple2<bool?, int?>>(
+              selector: (_, settings) =>
+                  Tuple2(settings.autoUpdate, settings.updateInterval),
+              builder: (_, data, _) {
+                final isAutoSync = data.item1 ?? true;
+                final interval = _intervals.contains(data.item2)
+                    ? data.item2!
+                    : 24;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                      child: Text(
+                        s.settingsSyncing,
+                        style: context.textTheme.titleSmall?.copyWith(
+                          color: context.accentColor,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                ListTile(
-                  onTap: () {
-                    if (settings.autoUpdate!) {
-                      settings.autoUpdate = false;
-                      settings.cancelWork();
-                    } else {
-                      settings.autoUpdate = true;
-                      settings.setWorkManager(data.item2);
-                    }
-                  },
-                  contentPadding: const EdgeInsets.only(
-                    left: 70.0,
-                    right: 20,
-                    bottom: 10,
-                  ),
-                  title: Text(s.settingsEnableSyncing),
-                  subtitle: Text(s.settingsEnableSyncingDes),
-                  trailing: Transform.scale(
-                    scale: 0.9,
-                    child: Switch(
-                      value: data.item1!,
-                      onChanged: (boo) async {
-                        settings.autoUpdate = boo;
-                        if (boo) {
-                          settings.setWorkManager(data.item2);
-                        } else {
+                    ListTile(
+                      onTap: () {
+                        if (isAutoSync) {
+                          settings.autoUpdate = false;
                           settings.cancelWork();
+                        } else {
+                          settings.autoUpdate = true;
+                          settings.setWorkManager(interval);
                         }
                       },
-                    ),
-                  ),
-                ),
-                ListTile(
-                  contentPadding: const EdgeInsets.only(left: 70.0, right: 20),
-                  title: Text(s.settingsUpdateInterval),
-                  subtitle: Text(s.settingsUpdateIntervalDes),
-                  trailing: MyDropdownButton(
-                    hint: Text(s.hoursCount(data.item2!)),
-                    underline: Center(),
-                    elevation: 1,
-                    displayItemCount: 5,
-                    value: data.item2,
-                    onChanged: data.item1!
-                        ? (dynamic value) async {
-                            await settings.cancelWork();
-                            settings.setWorkManager(value);
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 4,
+                      ),
+                      title: Text(s.settingsEnableSyncing),
+                      subtitle: Text(s.settingsEnableSyncingDes),
+                      trailing: Switch(
+                        value: isAutoSync,
+                        onChanged: (boo) {
+                          settings.autoUpdate = boo;
+                          if (boo) {
+                            settings.setWorkManager(interval);
+                          } else {
+                            settings.cancelWork();
                           }
-                        : (int i) {},
-                    items: <int>[1, 2, 4, 8, 24, 48].map<DropdownMenuItem<int>>(
-                      (e) {
-                        return DropdownMenuItem<int>(
-                          value: e,
-                          child: Text(s.hoursCount(e)),
-                        );
-                      },
-                    ).toList(),
-                  ),
-                ),
-                Divider(height: 1),
-              ],
+                        },
+                      ),
+                    ),
+                    ListTile(
+                      enabled: isAutoSync,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 4,
+                      ),
+                      title: Text(s.settingsUpdateInterval),
+                      subtitle: Text(s.settingsUpdateIntervalDes),
+                      trailing: DropdownButtonHideUnderline(
+                        child: DropdownButton<int>(
+                          borderRadius: BorderRadius.circular(12),
+                          dropdownColor: context.surfaceContainerHigh,
+                          elevation: 4,
+                          value: interval,
+                          onChanged: isAutoSync
+                              ? (int? value) async {
+                                  if (value == null) return;
+                                  await settings.cancelWork();
+                                  settings.setWorkManager(value);
+                                }
+                              : null,
+                          items: _intervals.map<DropdownMenuItem<int>>((e) {
+                            return DropdownMenuItem<int>(
+                              value: e,
+                              child: Text(s.hoursCount(e)),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),

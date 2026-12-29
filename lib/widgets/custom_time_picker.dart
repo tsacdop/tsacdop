@@ -180,20 +180,25 @@ class _TimePickerHeader extends StatelessWidget {
         break;
     }
 
+    final resolvedHelpText =
+        helpText ?? MaterialLocalizations.of(context).timePickerDialHelpText;
+
     return Container(
       width: width,
       padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const SizedBox(height: 16.0),
-          Text(
-            helpText ??
-                MaterialLocalizations.of(context).timePickerDialHelpText,
-            style:
-                TimePickerTheme.of(context).helpTextStyle ??
-                themeData.textTheme.labelSmall,
-          ),
+          if (resolvedHelpText.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 16.0),
+            Text(
+              resolvedHelpText,
+              style:
+                  TimePickerTheme.of(context).helpTextStyle ??
+                  themeData.textTheme.labelSmall,
+            ),
+          ] else
+            const SizedBox(height: 8.0),
           controls,
         ],
       ),
@@ -221,14 +226,14 @@ class _HourMinuteControl extends StatelessWidget {
         timePickerTheme.hourMinuteTextColor ??
         WidgetStateColor.resolveWith((states) {
           return states.contains(WidgetState.selected)
-              ? themeData.colorScheme.secondary
+              ? themeData.colorScheme.primary
               : themeData.colorScheme.onSurface;
         });
     final backgroundColor =
         timePickerTheme.hourMinuteColor ??
         WidgetStateColor.resolveWith((states) {
           return states.contains(WidgetState.selected)
-              ? themeData.colorScheme.secondary.withValues(
+              ? themeData.colorScheme.primary.withValues(
                   alpha: isDark ? 0.24 : 0.12,
                 )
               : themeData.colorScheme.onSurface.withValues(alpha: 0.12);
@@ -872,6 +877,7 @@ class _DialPainter extends CustomPainter {
         oldPainter.secondaryLabels != secondaryLabels ||
         oldPainter.backgroundColor != backgroundColor ||
         oldPainter.accentColor != accentColor ||
+        oldPainter.dotColor != dotColor ||
         oldPainter.theta != theta;
   }
 }
@@ -1243,15 +1249,19 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
         pickerTheme.dialBackgroundColor ??
         themeData.colorScheme.onSurface.withValues(alpha: 0.12);
     final accentColor =
-        pickerTheme.dialHandColor ?? themeData.colorScheme.secondary;
-    final primaryLabelColor = WidgetStateProperty.resolveAs(
-      pickerTheme.dialTextColor,
-      <WidgetState>{},
-    );
-    final secondaryLabelColor = WidgetStateProperty.resolveAs(
-      pickerTheme.dialTextColor,
-      <WidgetState>{WidgetState.selected},
-    );
+        pickerTheme.dialHandColor ?? themeData.colorScheme.primary;
+    final primaryLabelColor =
+        WidgetStateProperty.resolveAs(
+          pickerTheme.dialTextColor,
+          <WidgetState>{},
+        ) ??
+        theme.colorScheme.onSurface;
+    final secondaryLabelColor =
+        WidgetStateProperty.resolveAs(
+          pickerTheme.dialTextColor,
+          <WidgetState>{WidgetState.selected},
+        ) ??
+        theme.colorScheme.onPrimary;
     List<_TappableLabel>? primaryLabels;
     List<_TappableLabel>? secondaryLabels;
     int? selectedDialValue;
@@ -1294,7 +1304,7 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
           secondaryLabels: secondaryLabels,
           backgroundColor: backgroundColor,
           accentColor: accentColor,
-          dotColor: theme.colorScheme.surface,
+          dotColor: theme.colorScheme.onPrimary,
           theta: _theta.value,
           textDirection: Directionality.of(context),
         ),
@@ -1442,19 +1452,24 @@ class _TimePickerInputState extends State<_TimePickerInput> {
         TimePickerTheme.of(context).hourMinuteTextStyle ??
         theme.textTheme.displayMedium;
 
+    final resolvedHelpText =
+        widget.helpText ??
+        MaterialLocalizations.of(context).timePickerInputHelpText;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
-            widget.helpText ??
-                MaterialLocalizations.of(context).timePickerInputHelpText,
-            style:
-                TimePickerTheme.of(context).helpTextStyle ??
-                theme.textTheme.labelSmall,
-          ),
-          const SizedBox(height: 16.0),
+          if (resolvedHelpText.isNotEmpty) ...<Widget>[
+            Text(
+              resolvedHelpText,
+              style:
+                  TimePickerTheme.of(context).helpTextStyle ??
+                  theme.textTheme.labelSmall,
+            ),
+            const SizedBox(height: 16.0),
+          ],
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -1590,6 +1605,13 @@ class _HourMinuteTextFieldState extends State<_HourMinuteTextField> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     controller ??= TextEditingController(text: _formattedValue);
+  }
+
+  @override
+  void dispose() {
+    controller?.dispose();
+    focusNode?.dispose();
+    super.dispose();
   }
 
   String get _formattedValue {
@@ -1911,51 +1933,53 @@ class _TimePickerDialogState extends State<_TimePickerDialog> {
     final shape = TimePickerTheme.of(context).shape ?? _kDefaultShape;
     final orientation = media.orientation;
 
-    final Widget actions = Row(
-      children: <Widget>[
-        const SizedBox(width: 10.0),
-        IconButton(
-          color:
-              TimePickerTheme.of(context).entryModeIconColor ??
-              theme.colorScheme.onSurface.withValues(
-                alpha: theme.colorScheme.brightness == Brightness.dark
-                    ? 1.0
-                    : 0.6,
-              ),
-          onPressed: _handleEntryModeToggle,
-          icon: Icon(
-            _entryMode == TimePickerEntryMode.dial
-                ? Icons.keyboard
-                : Icons.access_time,
-          ),
-          tooltip: _entryMode == TimePickerEntryMode.dial
-              ? MaterialLocalizations.of(context).inputTimeModeButtonLabel
-              : MaterialLocalizations.of(context).dialModeButtonLabel,
-        ),
-        Expanded(
-          // TODO(rami-a): Move away from ButtonBar to avoid https://github.com/flutter/flutter/issues/53378.
-          child: OverflowBar(
-            children: <Widget>[
-              TextButton(
-                onPressed: _handleCancel,
-                child: Text(
-                  widget.cancelText ?? localizations.cancelButtonLabel,
-                  style: TextStyle(color: Colors.grey[600]),
+    final Widget actions = Padding(
+      padding: const EdgeInsets.only(right: 12.0, bottom: 8.0),
+      child: Row(
+        children: <Widget>[
+          const SizedBox(width: 10.0),
+          IconButton(
+            color:
+                TimePickerTheme.of(context).entryModeIconColor ??
+                theme.colorScheme.onSurface.withValues(
+                  alpha: theme.colorScheme.brightness == Brightness.dark
+                      ? 1.0
+                      : 0.6,
                 ),
-              ),
-              TextButton(
-                onPressed: _handleOk,
-                child: Text(
-                  widget.confirmText ?? localizations.okButtonLabel,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.secondary,
+            onPressed: _handleEntryModeToggle,
+            icon: Icon(
+              _entryMode == TimePickerEntryMode.dial
+                  ? Icons.keyboard
+                  : Icons.access_time,
+            ),
+            tooltip: _entryMode == TimePickerEntryMode.dial
+                ? MaterialLocalizations.of(context).inputTimeModeButtonLabel
+                : MaterialLocalizations.of(context).dialModeButtonLabel,
+          ),
+          Expanded(
+            child: OverflowBar(
+              alignment: MainAxisAlignment.end,
+              spacing: 8.0,
+              children: <Widget>[
+                TextButton(
+                  onPressed: _handleCancel,
+                  child: Text(
+                    widget.cancelText ?? localizations.cancelButtonLabel,
+                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 ),
-              ),
-            ],
+                TextButton(
+                  onPressed: _handleOk,
+                  child: Text(
+                    widget.confirmText ?? localizations.okButtonLabel,
+                    style: TextStyle(color: theme.colorScheme.primary),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
 
     Widget? picker;
@@ -2055,7 +2079,8 @@ class _TimePickerDialogState extends State<_TimePickerDialog> {
       elevation: 2,
       backgroundColor:
           TimePickerTheme.of(context).backgroundColor ??
-          theme.colorScheme.surface,
+          theme.dialogTheme.backgroundColor ??
+          theme.colorScheme.surfaceContainerHigh,
       insetPadding: EdgeInsets.symmetric(
         horizontal: 16.0,
         vertical: _entryMode == TimePickerEntryMode.input ? 0.0 : 24.0,
@@ -2173,23 +2198,26 @@ Future<TimeOfDay?> showCustomTimePicker({
     barrierDismissible: true,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.black54,
-    transitionDuration: const Duration(milliseconds: 200),
-    pageBuilder: (context, animaiton, secondaryAnimation) =>
-        AnnotatedRegion<SystemUiOverlayStyle>(
-          value: SystemUiOverlayStyle(
-            statusBarIconBrightness: Brightness.light,
-            systemNavigationBarColor:
-                Theme.of(context).brightness == Brightness.light
-                ? Color.fromRGBO(113, 113, 113, 1)
-                : Color.fromRGBO(15, 15, 15, 1),
-          ),
-          child: Builder(
-            builder: (context) {
-              return builder == null ? dialog : builder(context, dialog);
-            },
-          ),
-          //routeSettings: routeSettings,
+    transitionDuration: const Duration(milliseconds: 220),
+    transitionBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+          child: child,
         ),
+      );
+    },
+    pageBuilder: (context, animation, secondaryAnimation) => Builder(
+      builder: (context) {
+        return builder == null ? dialog : builder(context, dialog);
+      },
+    ),
   );
 }
 

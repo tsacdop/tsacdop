@@ -5,51 +5,60 @@ import 'package:flutter/material.dart';
 import '../util/extension_helper.dart';
 
 class SettingsSheet extends StatefulWidget {
-  const SettingsSheet({this.height, super.key});
+  const SettingsSheet({this.height, this.child, super.key});
   final double? height;
+  final Widget? child;
   @override
-  _SettingsSheetState createState() => _SettingsSheetState();
+  State<SettingsSheet> createState() => _SettingsSheetState();
 }
 
 class _SettingsSheetState extends State<SettingsSheet>
     with TickerProviderStateMixin {
-  late Animation _animation;
-  late AnimationController _controller;
+  late Animation<double> _animation;
   late AnimationController _slowController;
-  double? _initSize;
-  late double _startdy;
-  double _move = 0;
+  late double _maxHeight;
+  double _currentHeight = 0;
+  double _dragStartGlobalY = 0;
+  double _dragStartHeight = 0;
 
   @override
   void initState() {
-    _initSize = widget.height;
-    _controller =
-        AnimationController(vsync: this, duration: Duration(milliseconds: 50))
-          ..addListener(() {
-            if (mounted) setState(() {});
-          });
-    _slowController =
-        AnimationController(vsync: this, duration: Duration(milliseconds: 200))
-          ..addListener(() {
-            if (mounted) setState(() {});
-          });
-    _animation = Tween<double>(
-      begin: 0,
-      end: _initSize,
-    ).animate(_slowController);
-    _slowController.forward();
     super.initState();
+    _maxHeight = math.max(widget.height ?? 320.0, 1.0);
+    _slowController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    )..addListener(() {
+        if (mounted) {
+          setState(() {
+            _currentHeight = _animation.value;
+          });
+        }
+      });
+    _animateTo(_maxHeight);
+  }
+
+  void _animateTo(double target, {VoidCallback? onDone}) {
+    _animation = Tween<double>(
+      begin: _currentHeight,
+      end: target.clamp(0.0, _maxHeight),
+    ).animate(
+      CurvedAnimation(parent: _slowController, curve: Curves.easeOutCubic),
+    );
+    _slowController.forward(from: 0.0).whenCompleteOrCancel(() {
+      if (mounted && onDone != null) onDone();
+    });
   }
 
   @override
   void dispose() {
     _slowController.dispose();
-    _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final progress = (_currentHeight / _maxHeight).clamp(0.0, 1.0);
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SizedBox(
@@ -59,25 +68,47 @@ class _SettingsSheetState extends State<SettingsSheet>
           children: [
             Positioned.fill(
               child: GestureDetector(
-                onTap: () {
-                  _backToMini();
-                  Navigator.pop(context);
-                },
+                onTap: _dismiss,
                 child: Container(
-                  color: context.background.withValues(
-                    alpha:
-                        0.8 * math.min(_animation.value / widget.height, 1.0),
-                  ),
+                  color: Colors.black.withValues(alpha: 0.54 * progress),
                 ),
               ),
             ),
             GestureDetector(
               onVerticalDragStart: _start,
               onVerticalDragUpdate: _update,
-              onVerticalDragEnd: (event) => _end(),
-              child: Container(
-                height: math.min(_animation.value, widget.height!),
-                color: Colors.white,
+              onVerticalDragEnd: _end,
+              child: Material(
+                color: context.colorScheme.surfaceContainerLow,
+                surfaceTintColor: Colors.transparent,
+                clipBehavior: Clip.antiAlias,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
+                elevation: 6,
+                child: SizedBox(
+                  width: double.infinity,
+                  height: _currentHeight.clamp(0.0, _maxHeight),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          height: 4,
+                          width: 36,
+                          margin: const EdgeInsets.symmetric(vertical: 12),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(2),
+                            color: context.outlineVariant,
+                          ),
+                        ),
+                        if (widget.child != null)
+                          Expanded(child: widget.child!),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -86,59 +117,31 @@ class _SettingsSheetState extends State<SettingsSheet>
     );
   }
 
-  void _backToMini() {
-    setState(() {
-      _animation = Tween<double>(
-        begin: _initSize,
-        end: 0,
-      ).animate(_slowController);
-      _initSize = 0;
+  void _dismiss() {
+    _animateTo(0, onDone: () {
+      if (mounted) Navigator.of(context).pop();
     });
-    _slowController.forward();
   }
 
   void _start(DragStartDetails event) {
-    setState(() {
-      _startdy = event.localPosition.dy;
-      _animation = Tween<double>(
-        begin: _initSize,
-        end: _initSize,
-      ).animate(_controller);
-    });
-    _controller.forward();
+    _slowController.stop();
+    _dragStartGlobalY = event.globalPosition.dy;
+    _dragStartHeight = _currentHeight;
   }
 
   void _update(DragUpdateDetails event) {
+    final delta = _dragStartGlobalY - event.globalPosition.dy;
     setState(() {
-      _move = _startdy - event.localPosition.dy;
-      _animation = Tween<double>(
-        begin: _initSize,
-        end: _initSize! + _move,
-      ).animate(_controller);
+      _currentHeight = (_dragStartHeight + delta).clamp(0.0, _maxHeight);
     });
-    _controller.forward();
   }
 
-  Future<void> _end() async {
-    if (_move < -50) {
-      setState(() {
-        _animation = Tween<double>(
-          begin: _animation.value,
-          end: 0,
-        ).animate(_controller);
-        _initSize = 0;
-      });
-      _controller.forward();
-      Navigator.pop(context);
+  void _end(DragEndDetails event) {
+    final velocity = event.primaryVelocity ?? 0;
+    if (velocity > 300 || _currentHeight < _maxHeight - 50) {
+      _dismiss();
     } else {
-      setState(() {
-        _animation = Tween<double>(
-          begin: _animation.value,
-          end: widget.height,
-        ).animate(_controller);
-        _initSize = widget.height;
-      });
-      _controller.forward();
+      _animateTo(_maxHeight);
     }
   }
 }

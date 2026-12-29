@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../type/episodebrief.dart';
 import '../util/extension_helper.dart';
+import '../widgets/image_cache_helper.dart';
 
 double resumePlaybackHeight(BuildContext context) {
   final scaler = MediaQuery.textScalerOf(context);
@@ -61,69 +62,109 @@ class _ResumePlaybackBarState extends State<ResumePlaybackBar> {
   }
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: widget.episode.cardColor(context),
-    child: InkWell(
-      onTap: _busy ? null : _resume,
-      child: SizedBox(
-        height: resumePlaybackHeight(context) + widget.bottomPadding,
+  Widget build(BuildContext context) {
+    final bgColor = widget.episode.cardColor(context);
+    final isDark =
+        ThemeData.estimateBrightnessForColor(bgColor) == Brightness.dark;
+    final fgColor = isDark ? Colors.white : const Color(0xFF1A1C1E);
+    final mutedFgColor = fgColor.withValues(alpha: 0.75);
+    return Material(
+      color: bgColor,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: context.outlineVariant.withValues(alpha: 0.4),
+              width: 0.5,
+            ),
+          ),
+        ),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(12, 8, 4, 8 + widget.bottomPadding),
-          child: Row(
-            children: [
-              CircleAvatar(backgroundImage: widget.episode.avatarImage),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          padding: EdgeInsets.only(bottom: widget.bottomPadding),
+          child: InkWell(
+            onTap: _busy ? null : _resume,
+            child: SizedBox(
+              height: resumePlaybackHeight(context),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                child: Row(
                   children: [
-                    Text(
-                      context.s.continueListening,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, height: 1.1),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      widget.episode.title ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        height: 1.2,
-                        fontWeight: FontWeight.bold,
+                    CircleAvatar(
+                      backgroundImage: resizedEpisodeAvatar(
+                        widget.episode,
+                        40,
+                        context,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${widget.episode.feedTitle ?? ''} · ${(widget.position ~/ 1000).toTime}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, height: 1.2),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.s.continueListening,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              height: 1.1,
+                              fontWeight: FontWeight.w500,
+                              color: mutedFgColor,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.episode.title ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              height: 1.2,
+                              fontWeight: FontWeight.bold,
+                              color: fgColor,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${widget.episode.feedTitle ?? ''} · ${(widget.position ~/ 1000).toTime}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.2,
+                              color: mutedFgColor,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    if (_busy)
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: fgColor,
+                          ),
+                        ),
+                      )
+                    else
+                      IconButton(
+                        tooltip: context.s.continueListening,
+                        color: fgColor,
+                        onPressed: _resume,
+                        icon: const Icon(Icons.play_arrow),
+                      ),
                   ],
                 ),
               ),
-              if (_busy)
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                )
-              else
-                IconButton(
-                  tooltip: context.s.continueListening,
-                  onPressed: _resume,
-                  icon: const Icon(Icons.play_arrow),
-                ),
-            ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

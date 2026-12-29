@@ -28,6 +28,11 @@ import 'image_cache_helper.dart';
 
 enum Layout { three, two, one }
 
+const double _kCardRadius = 14.0;
+const BorderRadius _kCardBorderRadius = BorderRadius.all(
+  Radius.circular(_kCardRadius),
+);
+
 class EpisodeGrid extends StatefulWidget {
   final List<EpisodeBrief>? episodes;
   final bool showFavorite;
@@ -141,10 +146,20 @@ class _EpisodeGridState extends State<EpisodeGrid> {
 
   @override
   Widget build(BuildContext context) {
-    final episodes = widget.episodes!;
-    final layout = widget.layout;
+    final episodes = widget.episodes ?? const [];
+    final layout = widget.layout ?? Layout.three;
     final bgColorCache = <String?, Color>{};
     final cardColorCache = <String?, Color>{};
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(
+      1.0,
+      1.4,
+    );
+    final extentFactor = 0.65 + 0.35 * textScale;
+    final mainAxisExtent = switch (layout) {
+      Layout.three => 132.0 * extentFactor,
+      Layout.two => 138.0 * extentFactor,
+      Layout.one => 104.0 * extentFactor,
+    };
 
     return SliverPadding(
       padding: const EdgeInsets.only(
@@ -158,16 +173,12 @@ class _EpisodeGridState extends State<EpisodeGrid> {
         options: _liveOptions,
         itemCount: episodes.length,
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          childAspectRatio: layout == Layout.three
-              ? 1
-              : layout == Layout.two
-              ? 1.5
-              : 4,
-          crossAxisCount: layout == Layout.three
-              ? 3
-              : layout == Layout.two
-              ? 2
-              : 1,
+          crossAxisCount: switch (layout) {
+            Layout.three => 3,
+            Layout.two => 2,
+            Layout.one => 1,
+          },
+          mainAxisExtent: mainAxisExtent,
           mainAxisSpacing: 10.0,
           crossAxisSpacing: 10.0,
         ),
@@ -194,11 +205,12 @@ class _EpisodeGridState extends State<EpisodeGrid> {
             >(
               selector: (_, audio) {
                 final url = episode.enclosureUrl;
-                final inQueue = audio.playlists.isNotEmpty &&
+                final inQueue =
+                    audio.playlists.isNotEmpty &&
                     audio.queue.episodes.any((e) => e?.enclosureUrl == url);
                 return (
-                  isPlaying: audio.episode?.enclosureUrl == url &&
-                      audio.playerRunning,
+                  isPlaying:
+                      audio.episode?.enclosureUrl == url && audio.playerRunning,
                   inQueue: inQueue,
                   episodeState: audio.episodeState,
                 );
@@ -215,7 +227,7 @@ class _EpisodeGridState extends State<EpisodeGrid> {
                 episodeCount: widget.episodeCount,
                 reverse: widget.reverse,
                 openPodcast: widget.openPodcast,
-                multiSelect: widget.multiSelect!,
+                multiSelect: widget.multiSelect ?? false,
                 selectedList: widget.selectedList,
                 onSelect: widget.onSelect,
                 color: c,
@@ -341,20 +353,20 @@ class _EpisodeGridItemState extends State<_EpisodeGridItem> {
     BuildContext context, {
     required EpisodeBrief episode,
   }) async {
+    final downloadState = context.read<DownloadState>();
+    final startMsg = context.s.downloadStart;
     final downloadUsingData = await KeyValueStorage(downloadUsingDataKey)
         .getBool(defaultValue: true, reverse: true);
     final result = await Connectivity().checkConnectivity();
     final usingData = result.contains(ConnectivityResult.mobile);
     var dataConfirm = true;
     if (downloadUsingData && usingData) {
+      if (!context.mounted) return;
       dataConfirm = await _useDataConfirm(context);
     }
     if (dataConfirm) {
-      context.read<DownloadState>().startTask(episode);
-      Fluttertoast.showToast(
-        msg: context.s.downloadStart,
-        gravity: ToastGravity.BOTTOM,
-      );
+      downloadState.startTask(episode);
+      Fluttertoast.showToast(msg: startMsg, gravity: ToastGravity.BOTTOM);
     }
   }
 
@@ -370,14 +382,17 @@ class _EpisodeGridItemState extends State<_EpisodeGridItem> {
           onPressed: () {
             Navigator.of(context).pop();
           },
-          child: Text(s.cancel, style: TextStyle(color: Colors.grey[600])),
+          child: Text(
+            s.cancel,
+            style: TextStyle(color: context.onSurfaceVariant),
+          ),
         ),
         TextButton(
           onPressed: () {
             ifUseData = true;
             Navigator.of(context).pop();
           },
-          child: Text(s.confirm, style: TextStyle(color: Colors.red)),
+          child: Text(s.confirm, style: TextStyle(color: context.accentColor)),
         ),
       ],
     );
@@ -388,23 +403,53 @@ class _EpisodeGridItemState extends State<_EpisodeGridItem> {
     return widget.dbHelper.getPodcastWithUrl(url);
   }
 
+  double _avatarSizeForLayout(BuildContext context) {
+    return switch (widget.layout) {
+      Layout.one => (context.width / 8).clamp(44.0, 56.0),
+      Layout.two => (context.width / 14).clamp(26.0, 34.0),
+      _ => (context.width / 16).clamp(24.0, 30.0),
+    };
+  }
+
+  String _formatMetadata(EpisodeBrief episode) {
+    final parts = <String>[];
+    final duration = episode.duration ?? 0;
+    if (duration >= 60) {
+      parts.add(duration.toTime);
+    }
+    final length = episode.enclosureLength ?? 0;
+    if (length > 0) {
+      final mb = length ~/ 1000000;
+      parts.add(mb > 0 ? '$mb MB' : '<1 MB');
+    }
+    return parts.join(' · ');
+  }
+
   /// Episode title widget.
-  Widget _title(EpisodeBrief episode) => Container(
-    alignment:
-        widget.layout == Layout.one ? Alignment.centerLeft : Alignment.topLeft,
-    padding: EdgeInsets.only(top: 2.0),
-    child: Text(
-      episode.title!,
-      maxLines: widget.layout == Layout.one
-          ? 1
-          : widget.layout == Layout.three
-          ? 3
-          : 4,
-      overflow: widget.layout == Layout.one || widget.layout == Layout.three
-          ? TextOverflow.ellipsis
-          : TextOverflow.fade,
-    ),
-  );
+  Widget _title(BuildContext context, EpisodeBrief episode) {
+    final layout = widget.layout ?? Layout.three;
+    final baseStyle = context.textTheme.bodyMedium ?? const TextStyle();
+    return Align(
+      alignment: layout == Layout.one
+          ? Alignment.centerLeft
+          : Alignment.topLeft,
+      child: Text(
+        episode.title ?? '',
+        maxLines: switch (layout) {
+          Layout.one => 2,
+          Layout.three => 3,
+          Layout.two => 3,
+        },
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle.copyWith(
+          fontSize: layout == Layout.three ? 12.5 : 13.5,
+          fontWeight: FontWeight.w600,
+          height: 1.25,
+          color: context.onSurface,
+        ),
+      ),
+    );
+  }
 
   /// Circle avatar widget.
   Widget _circleImage(
@@ -414,27 +459,34 @@ class _EpisodeGridItemState extends State<_EpisodeGridItem> {
     required bool boo,
     double? radius,
   }) {
-    final size = radius ?? context.width / 16;
-    return InkWell(
-      onTap: () async {
-        if (widget.openPodcast) {
-          final podcast = await _getPodcast(episode.enclosureUrl);
-          if (!context.mounted) return;
-          Navigator.push(
-            context,
-            SlideLeftRoute(page: PodcastDetail(podcastLocal: podcast)),
-          );
-        }
-      },
-      child: SizedBox(
-        height: size,
-        width: size,
-        child: boo
-            ? Center()
-            : CircleAvatar(
-                backgroundColor: color.withValues(alpha: 0.5),
-                backgroundImage: resizedEpisodeAvatar(episode, size, context),
-              ),
+    final size = radius ?? _avatarSizeForLayout(context);
+    final canOpenPodcast = widget.openPodcast && !widget.multiSelect;
+    return Material(
+      type: MaterialType.transparency,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: canOpenPodcast
+            ? () async {
+                final podcast = await _getPodcast(episode.enclosureUrl);
+                if (!context.mounted) return;
+                Navigator.push(
+                  context,
+                  SlideLeftRoute(page: PodcastDetail(podcastLocal: podcast)),
+                );
+              }
+            : null,
+        child: SizedBox(
+          height: size,
+          width: size,
+          child: boo
+              ? const SizedBox.shrink()
+              : CircleAvatar(
+                  backgroundColor: color.withValues(alpha: 0.4),
+                  backgroundImage: resizedEpisodeAvatar(episode, size, context),
+                ),
+        ),
       ),
     );
   }
@@ -442,209 +494,209 @@ class _EpisodeGridItemState extends State<_EpisodeGridItem> {
   Widget _downloadIndicater(
     BuildContext context, {
     required bool isDownloaded,
-  }) => widget.showDownload || widget.layout != Layout.three
-      ? isDownloaded
-            ? Container(
-                height: 20,
-                width: 20,
-                alignment: Alignment.center,
-                margin: EdgeInsets.symmetric(horizontal: 5),
-                padding: EdgeInsets.fromLTRB(2, 2, 2, 3),
-                decoration: BoxDecoration(
-                  color: context.accentColor,
-                  shape: BoxShape.circle,
-                ),
-                child: CustomPaint(
-                  size: Size(12, 12),
-                  painter: DownloadPainter(
-                    stroke: 1.0,
-                    color: context.accentColor,
-                    fraction: 1,
-                    progressColor: Colors.white,
-                    progress: 1,
-                  ),
-                ),
-              )
-            : Center()
-      : Center();
+  }) {
+    if (!(widget.showDownload || widget.layout != Layout.three) ||
+        !isDownloaded) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      height: 18,
+      width: 18,
+      alignment: Alignment.center,
+      margin: const EdgeInsets.only(left: 4),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: context.accentColor,
+        shape: BoxShape.circle,
+      ),
+      child: CustomPaint(
+        size: const Size(12, 12),
+        painter: DownloadPainter(
+          stroke: 1.3,
+          color: context.accentColor,
+          fraction: 1,
+          progressColor: context.onPrimary,
+          progress: 1,
+        ),
+      ),
+    );
+  }
 
   /// New indicator widget.
-  Widget _isNewIndicator(EpisodeBrief episode) => episode.isNew == 1
-      ? Container(
-          padding: EdgeInsets.symmetric(horizontal: 2),
-          child: Text(
-            'New',
-            style: TextStyle(color: Colors.red, fontStyle: FontStyle.italic),
-          ),
-        )
-      : Center();
+  Widget _isNewIndicator(BuildContext context, EpisodeBrief episode) {
+    if (episode.isNew != 1) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: context.colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        'NEW',
+        maxLines: 1,
+        overflow: TextOverflow.clip,
+        style: TextStyle(
+          color: context.colorScheme.onErrorContainer,
+          fontSize: 9.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
+          height: 1.1,
+        ),
+      ),
+    );
+  }
 
   /// Count indicator widget.
   Widget _numberIndicater(
     BuildContext context, {
     required int index,
     required Color color,
-  }) => widget.showNumber
-      ? Container(
-          alignment: Alignment.topRight,
-          child: Text(
-            widget.reverse!
-                ? (index + 1).toString()
-                : (widget.episodeCount! - index).toString(),
-            style: GoogleFonts.teko(
-              textStyle: TextStyle(fontSize: context.width / 24, color: color),
-            ),
-          ),
-        )
-      : Center();
+  }) {
+    if (!widget.showNumber) return const SizedBox.shrink();
+    final number = (widget.reverse ?? false)
+        ? (index + 1).toString()
+        : ((widget.episodeCount ?? 0) - index).toString();
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        number,
+        maxLines: 1,
+        style: GoogleFonts.teko(
+          textStyle: TextStyle(fontSize: 16, height: 1.0, color: color),
+        ),
+      ),
+    );
+  }
 
-  /// Pubdate widget
+  /// Pubdate widget.
   Widget _pubDate(
     BuildContext context, {
     required EpisodeBrief episode,
     required Color color,
   }) => Text(
     episode.pubDate!.toDate(context),
-    overflow: TextOverflow.visible,
-    textAlign: TextAlign.center,
-    style: TextStyle(
-      height: 1,
-      fontSize: context.width / 35,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: (context.textTheme.labelSmall ?? const TextStyle()).copyWith(
+      height: 1.2,
+      fontSize: 11,
       color: color,
-      fontStyle: FontStyle.italic,
     ),
+  );
+
+  Widget _selectedBadge(BuildContext context) => Container(
+    height: 20,
+    width: 20,
+    decoration: BoxDecoration(
+      color: context.accentColor,
+      shape: BoxShape.circle,
+    ),
+    child: Icon(Icons.check, size: 14, color: context.onPrimary),
   );
 
   Widget _episodeCard(
     BuildContext context, {
     required bool isLiked,
     required bool isDownloaded,
-    Color? cardColor,
     required int isListened,
     required bool boo,
+    required bool isSelected,
   }) {
-    final width = context.width;
     final episode = widget.episode;
-    final layout = widget.layout;
+    final layout = widget.layout ?? Layout.three;
     final color = widget.color;
     if (layout == Layout.one) {
       return _layoutOneCard(
         context,
         color: color,
         isLiked: isLiked,
-        cardColor: cardColor,
         isListened: isListened,
         isDownloaded: isDownloaded,
         boo: boo,
+        isSelected: isSelected,
       );
     }
-    return Container(
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(15.0),
-      ),
-      clipBehavior: Clip.hardEdge,
-      child: Stack(
-        alignment: AlignmentDirectional.bottomCenter,
-        children: [
-          if (isListened > 0) Container(height: 4, color: context.accentColor),
-          Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Expanded(
-                  flex: layout == Layout.one ? 1 : 2,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: <Widget>[
-                      layout != Layout.one
-                          ? _circleImage(
-                              context,
-                              episode: episode,
-                              color: color,
-                              boo: boo,
-                            )
-                          : _pubDate(context, episode: episode, color: color),
-                      Spacer(),
-                      _isNewIndicator(episode),
-                      _downloadIndicater(context, isDownloaded: isDownloaded),
-                      _numberIndicater(
-                        context,
-                        index: widget.index,
-                        color: color,
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  flex: layout == Layout.one ? 3 : 5,
-                  child: layout != Layout.one
-                      ? _title(episode)
-                      : Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            _circleImage(
-                              context,
-                              episode: episode,
-                              color: color,
-                              boo: boo,
-                            ),
-                            SizedBox(width: 5),
-                            Expanded(child: _title(episode)),
-                          ],
-                        ),
-                ),
-                Expanded(
-                  flex: 1,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    children: <Widget>[
-                      if (layout != Layout.one)
-                        _pubDate(context, episode: episode, color: color),
-                      Spacer(),
-                      if (layout != Layout.three && episode.duration != 0)
-                        Align(
-                          alignment: Alignment.center,
-                          child: Text(
-                            episode.duration!.toTime,
-                            style: TextStyle(fontSize: width / 35),
-                          ),
-                        ),
-                      if (episode.duration != 0 &&
-                          episode.enclosureLength != null &&
-                          episode.enclosureLength != 0 &&
-                          layout != Layout.three)
-                        Text('|', style: TextStyle(fontSize: width / 35)),
-                      if (layout != Layout.three &&
-                          episode.enclosureLength != null &&
-                          episode.enclosureLength != 0)
-                        Align(
-                          alignment: Alignment.center,
-                          child: Text(
-                            '${episode.enclosureLength! ~/ 1000000}MB',
-                            style: TextStyle(fontSize: width / 35),
-                          ),
-                        ),
-                      Padding(padding: EdgeInsets.all(1)),
-                      if ((widget.showFavorite || layout != Layout.three) &&
-                          isLiked)
-                        Icon(
-                          Icons.favorite,
-                          color: Colors.red,
-                          size: width / 35,
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+
+    final metadataText = layout != Layout.three ? _formatMetadata(episode) : '';
+    final metaStyle = (context.textTheme.labelSmall ?? const TextStyle())
+        .copyWith(fontSize: 11, height: 1.2, color: context.onSurfaceVariant);
+
+    return Stack(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            layout == Layout.three ? 8.0 : 10.0,
+            layout == Layout.three ? 8.0 : 10.0,
+            layout == Layout.three ? 8.0 : 10.0,
+            isListened > 0 ? 10.0 : 8.0,
           ),
-        ],
-      ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  _circleImage(
+                    context,
+                    episode: episode,
+                    color: color,
+                    boo: boo,
+                  ),
+                  const Spacer(),
+                  _isNewIndicator(context, episode),
+                  _downloadIndicater(context, isDownloaded: isDownloaded),
+                  _numberIndicater(context, index: widget.index, color: color),
+                  if (widget.multiSelect && isSelected) ...[
+                    const SizedBox(width: 4),
+                    _selectedBadge(context),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 6),
+              Expanded(child: _title(context, episode)),
+              const SizedBox(height: 4),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  Flexible(
+                    child: _pubDate(context, episode: episode, color: color),
+                  ),
+                  if (metadataText.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          metadataText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: metaStyle,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if ((widget.showFavorite || layout != Layout.three) &&
+                      isLiked) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.favorite,
+                      color: context.colorScheme.error,
+                      size: 13,
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (isListened > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(height: 3.5, color: context.accentColor),
+          ),
+      ],
     );
   }
 
@@ -653,133 +705,122 @@ class _EpisodeGridItemState extends State<_EpisodeGridItem> {
     required Color color,
     required bool isLiked,
     required bool isDownloaded,
-    Color? cardColor,
     required int isListened,
     required bool boo,
+    required bool isSelected,
   }) {
-    final width = context.width;
     final episode = widget.episode;
-    return Container(
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(15.0),
-      ),
-      clipBehavior: Clip.hardEdge,
-      child: Stack(
-        alignment: AlignmentDirectional.bottomCenter,
-        children: [
-          if (isListened > 0) Container(height: 4, color: context.accentColor),
-          Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  flex: 1,
-                  child: Center(
-                    child: _circleImage(
-                      context,
-                      episode: episode,
-                      color: color,
-                      boo: boo,
-                      radius: context.width / 8,
+    final metadataText = _formatMetadata(episode);
+    final metaStyle = (context.textTheme.labelSmall ?? const TextStyle())
+        .copyWith(fontSize: 11.5, height: 1.2, color: context.onSurfaceVariant);
+
+    return Stack(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            12.0,
+            8.0,
+            12.0,
+            isListened > 0 ? 10.0 : 8.0,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              _circleImage(
+                context,
+                episode: episode,
+                color: color,
+                boo: boo,
+                radius: _avatarSizeForLayout(context),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            episode.feedTitle ?? '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style:
+                                (context.textTheme.labelMedium ??
+                                        const TextStyle())
+                                    .copyWith(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.2,
+                                      color: color,
+                                    ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _isNewIndicator(context, episode),
+                        _downloadIndicater(context, isDownloaded: isDownloaded),
+                        _numberIndicater(
+                          context,
+                          index: widget.index,
+                          color: color,
+                        ),
+                        if (widget.multiSelect && isSelected) ...[
+                          const SizedBox(width: 6),
+                          _selectedBadge(context),
+                        ],
+                      ],
                     ),
-                  ),
-                ),
-                Expanded(
-                  flex: 4,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        flex: 1,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                episode.feedTitle!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: color,
-                                ),
-                              ),
+                    const SizedBox(height: 4),
+                    Expanded(child: _title(context, episode)),
+                    const SizedBox(height: 4),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        if (metadataText.isNotEmpty)
+                          Flexible(
+                            child: Text(
+                              metadataText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: metaStyle,
                             ),
-                            _isNewIndicator(episode),
-                            _downloadIndicater(
+                          ),
+                        if (isLiked) ...[
+                          if (metadataText.isNotEmpty) const SizedBox(width: 6),
+                          Icon(
+                            Icons.favorite,
+                            color: context.colorScheme.error,
+                            size: 13,
+                          ),
+                        ],
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: _pubDate(
                               context,
-                              isDownloaded: isDownloaded,
-                            ),
-                            _numberIndicater(
-                              context,
-                              index: widget.index,
+                              episode: episode,
                               color: color,
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Align(
-                          alignment: Alignment.topLeft,
-                          child: _title(episode),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 1,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          children: <Widget>[
-                            if (episode.duration != 0)
-                              Align(
-                                alignment: Alignment.center,
-                                child: Text(
-                                  episode.duration!.toTime,
-                                  style: TextStyle(fontSize: width / 35),
-                                ),
-                              ),
-                            if (episode.duration != 0 &&
-                                episode.enclosureLength != null &&
-                                episode.enclosureLength != 0 &&
-                                widget.layout != Layout.three)
-                              Text('|', style: TextStyle(fontSize: width / 35)),
-                            if (episode.enclosureLength != null &&
-                                episode.enclosureLength != 0)
-                              Align(
-                                alignment: Alignment.center,
-                                child: Text(
-                                  '${episode.enclosureLength! ~/ 1000000}MB',
-                                  style: TextStyle(fontSize: width / 35),
-                                ),
-                              ),
-                            SizedBox(width: 4),
-                            if (isLiked)
-                              Icon(
-                                Icons.favorite,
-                                color: Colors.red,
-                                size: width / 35,
-                              ),
-                            Spacer(),
-                            _pubDate(context, episode: episode, color: color),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ),
-                SizedBox(width: 8),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+        if (isListened > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(height: 3.5, color: context.accentColor),
+          ),
+      ],
     );
   }
 
@@ -794,245 +835,268 @@ class _EpisodeGridItemState extends State<_EpisodeGridItem> {
     final isListened = meta.listened;
     final isLiked = meta.liked;
     final isDownloaded = meta.downloaded;
+    final isSelected = widget.selectedList?.contains(episode) ?? false;
+    final menuBg = context.surfaceContainerHigh;
 
     return OpenContainerWrapper(
-      avatarSize:
-          widget.layout == Layout.one ? context.width / 8 : context.width / 16,
+      avatarSize: _avatarSizeForLayout(context),
       episode: episode,
-      closedBuilder: (context, action, boo) => Container(
-        alignment: Alignment.center,
-        child: widget.multiSelect
-            ? Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: () {
-                    final selectedList = widget.selectedList!;
-                    if (!selectedList.contains(episode)) {
-                      selectedList.add(episode);
-                    } else {
-                      selectedList.remove(episode);
-                    }
-                    widget.onSelect!(selectedList);
-                  },
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(15.0),
-                      color: widget.cardColor,
-                      border: Border.all(
-                        color: widget.selectedList!.contains(episode)
-                            ? context.accentColor
-                            : context.brightness == Brightness.light
-                            ? context.primaryColor
-                            : context.background,
-                        width: 1.0,
-                      ),
-                    ),
-                    child: _episodeCard(
-                      context,
-                      isLiked: isLiked,
-                      isDownloaded: isDownloaded,
-                      isListened: isListened,
-                      boo: boo,
-                    ),
-                  ),
-                ),
-              )
-            : Container(
-                decoration: BoxDecoration(
-                  color: widget.cardColor,
-                  borderRadius: BorderRadius.circular(20.0),
-                  border: Border.all(
-                    color: context.brightness == Brightness.light
-                        ? context.primaryColor
-                        : context.background,
-                    width: 1.0,
-                  ),
-                ),
-                child: FocusedMenuHolder(
-                  blurSize: 0.0,
-                  menuItemExtent: 45,
-                  menuBoxDecoration: BoxDecoration(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(20.0),
-                  ),
-                  duration: Duration(milliseconds: 100),
-                  tapMode: widget.tapToOpen
-                      ? TapMode.onTap
-                      : TapMode.onLongPress,
-                  animateMenuItems: false,
-                  blurBackgroundColor:
-                      context.brightness == Brightness.light
-                      ? Colors.white38
-                      : Colors.black38,
-                  bottomOffsetHeight: 10,
-                  menuOffset: 6,
-                  menuItems: <FocusedMenuItem>[
-                    FocusedMenuItem(
-                      backgroundColor: context.priamryContainer,
-                      title: Text(!widget.isPlaying ? s.play : s.playing),
-                      trailingIcon: Icon(
-                        LineIcons.playCircle,
-                        color: context.accentColor,
-                      ),
-                      onPressed: () {
-                        if (!widget.isPlaying) {
-                          audio.episodeLoad(episode);
-                        }
-                      },
-                    ),
-                    if (menuList.contains(1))
-                      FocusedMenuItem(
-                        backgroundColor: context.priamryContainer,
-                        title: widget.inQueue
-                            ? Text(s.remove)
-                            : Text(s.later),
-                        trailingIcon: Icon(
-                          LineIcons.clock,
-                          color: Colors.cyan,
-                        ),
-                        onPressed: () {
-                          if (!widget.inQueue) {
-                            audio.addToPlaylist(episode);
-                            Fluttertoast.showToast(
-                              msg: s.toastAddPlaylist,
-                              gravity: ToastGravity.BOTTOM,
-                            );
-                          } else {
-                            audio.delFromPlaylist(episode);
-                            Fluttertoast.showToast(
-                              msg: s.toastRemovePlaylist,
-                              gravity: ToastGravity.BOTTOM,
-                            );
-                          }
-                        },
-                      ),
-                    if (menuList.contains(2))
-                      FocusedMenuItem(
-                        backgroundColor: context.priamryContainer,
-                        title: isLiked ? Text(s.unlike) : Text(s.like),
-                        trailingIcon: Icon(
-                          LineIcons.heart,
-                          color: Colors.red,
-                          size: 21,
-                        ),
-                        onPressed: () async {
-                          if (isLiked) {
-                            await _setUnliked(episode.enclosureUrl);
-                            audio.setEpisodeState = true;
-                            Fluttertoast.showToast(
-                              msg: s.unliked,
-                              gravity: ToastGravity.BOTTOM,
-                            );
-                          } else {
-                            await _saveLiked(episode.enclosureUrl);
-                            audio.setEpisodeState = true;
-                            Fluttertoast.showToast(
-                              msg: s.liked,
-                              gravity: ToastGravity.BOTTOM,
-                            );
-                          }
-                        },
-                      ),
-                    if (menuList.contains(3))
-                      FocusedMenuItem(
-                        backgroundColor: context.priamryContainer,
-                        title: isListened > 0
-                            ? Text(
-                                s.markNotListened,
-                                style: TextStyle(
-                                  color: context.textColor.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                ),
-                              )
-                            : Text(
-                                s.markListened,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                        trailingIcon: SizedBox(
-                          width: 23,
-                          height: 23,
-                          child: CustomPaint(
-                            painter: ListenedAllPainter(
-                              Colors.blue,
-                              stroke: 1.5,
-                            ),
-                          ),
-                        ),
-                        onPressed: () async {
-                          if (isListened < 1) {
-                            await _markListened(episode);
-                            audio.setEpisodeState = true;
-                            Fluttertoast.showToast(
-                              msg: s.markListened,
-                              gravity: ToastGravity.BOTTOM,
-                            );
-                          } else {
-                            await _markNotListened(episode.enclosureUrl);
-                            audio.setEpisodeState = true;
-                            Fluttertoast.showToast(
-                              msg: s.markNotListened,
-                              gravity: ToastGravity.BOTTOM,
-                            );
-                          }
-                        },
-                      ),
-                    if (menuList.contains(4))
-                      FocusedMenuItem(
-                        backgroundColor: context.priamryContainer,
-                        title: isDownloaded
-                            ? Text(
-                                s.downloaded,
-                                style: TextStyle(
-                                  color: context.textColor.withValues(
-                                    alpha: 0.5,
-                                  ),
-                                ),
-                              )
-                            : Text(s.download),
-                        trailingIcon: Icon(
-                          LineIcons.download,
-                          color: Colors.green,
-                        ),
-                        onPressed: () async {
-                          if (!isDownloaded) {
-                            await _requestDownload(
-                              context,
-                              episode: episode,
-                            );
-                          }
-                        },
-                      ),
-                    if (menuList.contains(5))
-                      FocusedMenuItem(
-                        backgroundColor: context.priamryContainer,
-                        title: Text(s.playNext),
-                        trailingIcon: Icon(
-                          LineIcons.lightningBolt,
-                          color: Colors.amber,
-                        ),
-                        onPressed: () {
-                          audio.moveToTop(episode);
-                          Fluttertoast.showToast(
-                            msg: s.playNextDes,
-                            gravity: ToastGravity.BOTTOM,
-                          );
-                        },
-                      ),
-                  ],
-                  onPressed: action,
-                  child: _episodeCard(
-                    context,
-                    isLiked: isLiked,
-                    isListened: isListened,
-                    isDownloaded: isDownloaded,
-                    cardColor: widget.cardColor,
-                    boo: boo,
-                  ),
-                ),
+      cardColor: widget.cardColor,
+      tappable: false,
+      closedBuilder: (context, action, boo) {
+        if (widget.multiSelect) {
+          final surfaceColor = isSelected
+              ? Color.alphaBlend(
+                  context.accentColor.withValues(alpha: 0.12),
+                  widget.cardColor,
+                )
+              : widget.cardColor;
+          return Material(
+            color: surfaceColor,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: _kCardBorderRadius,
+              side: BorderSide(
+                color: isSelected
+                    ? context.accentColor
+                    : context.outlineVariant.withValues(alpha: 0.5),
+                width: isSelected ? 2.0 : 1.0,
               ),
-      ),
+            ),
+            child: InkWell(
+              borderRadius: _kCardBorderRadius,
+              onTap: () {
+                final next = List<EpisodeBrief>.from(
+                  widget.selectedList ?? const [],
+                );
+                if (!next.contains(episode)) {
+                  next.add(episode);
+                } else {
+                  next.remove(episode);
+                }
+                widget.onSelect?.call(next);
+              },
+              child: _episodeCard(
+                context,
+                isLiked: isLiked,
+                isDownloaded: isDownloaded,
+                isListened: isListened,
+                boo: boo,
+                isSelected: isSelected,
+              ),
+            ),
+          );
+        }
+
+        return Material(
+          color: widget.cardColor,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: _kCardBorderRadius,
+            side: BorderSide(
+              color: context.outlineVariant.withValues(alpha: 0.5),
+              width: 1.0,
+            ),
+          ),
+          child: FocusedMenuHolder(
+            blurSize: 0.0,
+            menuItemExtent: 45,
+            menuBoxDecoration: BoxDecoration(
+              color: menuBg,
+              borderRadius: _kCardBorderRadius,
+            ),
+            duration: const Duration(milliseconds: 100),
+            tapMode: widget.tapToOpen ? TapMode.onTap : TapMode.onLongPress,
+            animateMenuItems: false,
+            blurBackgroundColor: Colors.black45,
+            bottomOffsetHeight: 10,
+            menuOffset: 6,
+            menuItems: <FocusedMenuItem>[
+              FocusedMenuItem(
+                backgroundColor: menuBg,
+                title: Text(
+                  !widget.isPlaying ? s.play : s.playing,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: context.onSurface),
+                ),
+                trailingIcon: Icon(
+                  LineIcons.playCircle,
+                  color: context.accentColor,
+                  size: 20,
+                ),
+                onPressed: () {
+                  if (!widget.isPlaying) {
+                    audio.episodeLoad(episode);
+                  }
+                },
+              ),
+              if (menuList.contains(1))
+                FocusedMenuItem(
+                  backgroundColor: menuBg,
+                  title: Text(
+                    widget.inQueue ? s.remove : s.later,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: context.onSurface),
+                  ),
+                  trailingIcon: Icon(
+                    LineIcons.clock,
+                    color: context.secondary,
+                    size: 20,
+                  ),
+                  onPressed: () {
+                    if (!widget.inQueue) {
+                      audio.addToPlaylist(episode);
+                      Fluttertoast.showToast(
+                        msg: s.toastAddPlaylist,
+                        gravity: ToastGravity.BOTTOM,
+                      );
+                    } else {
+                      audio.delFromPlaylist(episode);
+                      Fluttertoast.showToast(
+                        msg: s.toastRemovePlaylist,
+                        gravity: ToastGravity.BOTTOM,
+                      );
+                    }
+                  },
+                ),
+              if (menuList.contains(2))
+                FocusedMenuItem(
+                  backgroundColor: menuBg,
+                  title: Text(
+                    isLiked ? s.unlike : s.like,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: context.onSurface),
+                  ),
+                  trailingIcon: Icon(
+                    LineIcons.heart,
+                    color: context.colorScheme.error,
+                    size: 20,
+                  ),
+                  onPressed: () async {
+                    if (isLiked) {
+                      await _setUnliked(episode.enclosureUrl);
+                      audio.setEpisodeState = true;
+                      Fluttertoast.showToast(
+                        msg: s.unliked,
+                        gravity: ToastGravity.BOTTOM,
+                      );
+                    } else {
+                      await _saveLiked(episode.enclosureUrl);
+                      audio.setEpisodeState = true;
+                      Fluttertoast.showToast(
+                        msg: s.liked,
+                        gravity: ToastGravity.BOTTOM,
+                      );
+                    }
+                  },
+                ),
+              if (menuList.contains(3))
+                FocusedMenuItem(
+                  backgroundColor: menuBg,
+                  title: Text(
+                    isListened > 0 ? s.markNotListened : s.markListened,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isListened > 0
+                          ? context.onSurfaceVariant
+                          : context.onSurface,
+                    ),
+                  ),
+                  trailingIcon: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CustomPaint(
+                      painter: ListenedAllPainter(
+                        context.accentColor,
+                        stroke: 1.5,
+                      ),
+                    ),
+                  ),
+                  onPressed: () async {
+                    if (isListened < 1) {
+                      await _markListened(episode);
+                      audio.setEpisodeState = true;
+                      Fluttertoast.showToast(
+                        msg: s.markListened,
+                        gravity: ToastGravity.BOTTOM,
+                      );
+                    } else {
+                      await _markNotListened(episode.enclosureUrl);
+                      audio.setEpisodeState = true;
+                      Fluttertoast.showToast(
+                        msg: s.markNotListened,
+                        gravity: ToastGravity.BOTTOM,
+                      );
+                    }
+                  },
+                ),
+              if (menuList.contains(4))
+                FocusedMenuItem(
+                  backgroundColor: menuBg,
+                  title: Text(
+                    isDownloaded ? s.downloaded : s.download,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isDownloaded
+                          ? context.onSurfaceVariant
+                          : context.onSurface,
+                    ),
+                  ),
+                  trailingIcon: Icon(
+                    LineIcons.download,
+                    color: context.tertiary,
+                    size: 20,
+                  ),
+                  onPressed: () async {
+                    if (!isDownloaded) {
+                      await _requestDownload(context, episode: episode);
+                    }
+                  },
+                ),
+              if (menuList.contains(5))
+                FocusedMenuItem(
+                  backgroundColor: menuBg,
+                  title: Text(
+                    s.playNext,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: context.onSurface),
+                  ),
+                  trailingIcon: Icon(
+                    LineIcons.lightningBolt,
+                    color: context.secondary,
+                    size: 20,
+                  ),
+                  onPressed: () {
+                    audio.moveToTop(episode);
+                    Fluttertoast.showToast(
+                      msg: s.playNextDes,
+                      gravity: ToastGravity.BOTTOM,
+                    );
+                  },
+                ),
+            ],
+            onPressed: action,
+            child: InkWell(
+              borderRadius: _kCardBorderRadius,
+              onTap: widget.tapToOpen ? null : action,
+              child: _episodeCard(
+                context,
+                isLiked: isLiked,
+                isListened: isListened,
+                isDownloaded: isDownloaded,
+                boo: boo,
+                isSelected: false,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1044,15 +1108,20 @@ class OpenContainerWrapper extends StatelessWidget {
     this.episode,
     this.playerRunning,
     this.avatarSize,
+    this.cardColor,
+    this.tappable = true,
   });
 
   final OpenContainerBuilder? closedBuilder;
   final EpisodeBrief? episode;
   final bool? playerRunning;
   final double? avatarSize;
+  final Color? cardColor;
+  final bool tappable;
 
   @override
   Widget build(BuildContext context) {
+    final resolvedCardColor = cardColor ?? context.primaryColor;
     return Selector<AudioPlayerNotifier, Tuple2<bool, PlayerHeight?>>(
       selector: (_, audio) => Tuple2(audio.playerRunning, audio.playerHeight),
       builder: (_, data, _) => OpenContainer(
@@ -1066,26 +1135,24 @@ class OpenContainerWrapper extends StatelessWidget {
           ),
         ),
         flightWidgetSize: avatarSize,
-        transitionDuration: Duration(milliseconds: 400),
-        beginColor: Theme.of(context).primaryColor,
-        endColor: Theme.of(context).primaryColor,
-        closedColor: Theme.of(context).brightness == Brightness.light
-            ? context.primaryColor
-            : context.background,
+        transitionDuration: const Duration(milliseconds: 400),
+        beginColor: resolvedCardColor,
+        endColor: context.background,
+        closedColor: Colors.transparent,
         openColor: context.background,
         openElevation: 0,
         closedElevation: 0,
-        openShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10.0),
+        openShape: const RoundedRectangleBorder(
+          borderRadius: _kCardBorderRadius,
         ),
-        closedShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(5.0),
+        closedShape: const RoundedRectangleBorder(
+          borderRadius: _kCardBorderRadius,
         ),
         transitionType: ContainerTransitionType.fadeThrough,
         openBuilder: (context, _, boo) {
           return EpisodeDetail(episodeItem: episode, hide: boo);
         },
-        tappable: true,
+        tappable: tappable,
         closedBuilder: closedBuilder!,
       ),
     );

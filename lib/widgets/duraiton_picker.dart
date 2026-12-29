@@ -25,7 +25,9 @@ class _DialPainter extends CustomPainter {
     required this.context,
     required this.labels,
     required this.backgroundColor,
+    required this.innerColor,
     required this.accentColor,
+    required this.onAccentColor,
     required this.theta,
     required this.textDirection,
     required this.selectedValue,
@@ -35,8 +37,10 @@ class _DialPainter extends CustomPainter {
   });
 
   final List<TextPainter> labels;
-  final Color? backgroundColor;
+  final Color backgroundColor;
+  final Color innerColor;
   final Color accentColor;
+  final Color onAccentColor;
   final double theta;
   final TextDirection textDirection;
   final int? selectedValue;
@@ -52,123 +56,145 @@ class _DialPainter extends CustomPainter {
     const sweep = _kTwoPi - epsilon;
     const startAngle = -math.pi / 2.0;
 
-    final radius = size.shortestSide / 2.0;
+    const handleRadius = 12.0;
+    const outerPadding = 8.0;
+    final radius = math.max(24.0, size.shortestSide / 2.0 - outerPadding);
     final center = Offset(size.width / 2.0, size.height / 2.0);
-    final centerPoint = center;
+    final trackWidth = math.max(12.0, radius * 0.14);
+    final innerRadius = math.max(12.0, radius - trackWidth);
+    final trackCenterRadius = radius - trackWidth / 2.0;
 
-    var pctTheta = (0.25 - (theta % _kTwoPi) / _kTwoPi) % 1.0;
+    final pctTheta = (0.25 - (theta % _kTwoPi) / _kTwoPi) % 1.0;
 
-    // Draw the background outer ring
-    canvas.drawCircle(centerPoint, radius, Paint()..color = backgroundColor!);
+    // Draw the background outer track ring
+    canvas.drawCircle(center, radius, Paint()..color = backgroundColor);
 
-    // Draw a translucent circle for every hour
+    // Draw a subtle translucent ring for each completed minute
     for (var i = 0; i < multiplier; i = i + 1) {
       canvas.drawCircle(
-        centerPoint,
+        center,
         radius,
-        Paint()..color = accentColor.withValues(alpha: (i == 0) ? 0.3 : 0.1),
+        Paint()..color = accentColor.withValues(alpha: (i == 0) ? 0.22 : 0.08),
       );
     }
 
-    // Draw the inner background circle
-    canvas.drawCircle(
-      centerPoint,
-      radius * 0.88,
-      Paint()..color = Theme.of(context).canvasColor,
-    );
+    // Draw the inner background face
+    canvas.drawCircle(center, innerRadius, Paint()..color = innerColor);
 
-    // Get the offset point for an angle value of theta, and a distance of _radius
-    Offset getOffsetForTheta(double theta, double radius) {
-      return center +
-          Offset(radius * math.cos(theta), -radius * math.sin(theta));
+    // Get the offset point for an angle value of theta and distance r
+    Offset getOffsetForTheta(double angle, double r) {
+      return center + Offset(r * math.cos(angle), -r * math.sin(angle));
     }
 
-    // Draw the handle that is used to drag and to indicate the position around the circle
-    final handlePaint = Paint()..color = accentColor;
-    final handlePoint = getOffsetForTheta(theta, radius - 10.0);
-    canvas.drawCircle(handlePoint, 20.0, handlePaint);
-
-    // Draw the Text in the center of the circle which displays hours and mins
-    var minutes = (multiplier == 0) ? '' : "${multiplier}min ";
-    //    int minutes = (pctTheta * 60).round();
-    //    minutes = minutes == 60 ? 0 : minutes;
-    var seconds = "$secondHand";
-
-    var textDurationValuePainter = TextPainter(
-      textAlign: TextAlign.center,
-      text: TextSpan(
-        text: '$minutes$seconds',
-        style: Theme.of(context).textTheme.headlineMedium!
-            .copyWith(fontSize: size.shortestSide * 0.15),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    var middleForValueText = Offset(
-      centerPoint.dx - (textDurationValuePainter.width / 2),
-      centerPoint.dy - textDurationValuePainter.height / 2,
-    );
-    textDurationValuePainter.paint(canvas, middleForValueText);
-
-    var textMinPainter = TextPainter(
-      textAlign: TextAlign.center,
-      text: TextSpan(
-        text: 'sec', //th: ${theta}',
-        style: Theme.of(context).textTheme.bodyLarge,
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    textMinPainter.paint(
-      canvas,
-      Offset(
-        centerPoint.dx - (textMinPainter.width / 2),
-        centerPoint.dy +
-            (textDurationValuePainter.height / 2) -
-            textMinPainter.height / 2,
-      ),
-    );
-
-    // Draw an arc around the circle for the amount of the circle that has elapsed.
-    var elapsedPainter = Paint()
+    // Draw elapsed arc along the outer track before painting handle
+    final elapsedPainter = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
-      ..color = accentColor.withValues(alpha: 0.3)
+      ..color = accentColor.withValues(alpha: 0.45)
       ..isAntiAlias = true
-      ..strokeWidth = radius * 0.12;
+      ..strokeWidth = trackWidth;
 
-    canvas.drawArc(
-      Rect.fromCircle(center: centerPoint, radius: radius - radius * 0.12 / 2),
-      startAngle,
-      sweep * pctTheta,
-      false,
-      elapsedPainter,
-    );
-
-    // Paint the labels (the minute strings)
-    void paintLabels(List<TextPainter> labels) {
-      final labelThetaIncrement = -_kTwoPi / labels.length;
-      var labelTheta = _kPiByTwo;
-
-      for (var label in labels) {
-        final labelOffset = Offset(-label.width / 2.0, -label.height / 2.0);
-
-        label.paint(
-          canvas,
-          getOffsetForTheta(labelTheta, radius - 40.0) + labelOffset,
-        );
-
-        labelTheta += labelThetaIncrement;
-      }
+    if (pctTheta > 0.001) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: trackCenterRadius),
+        startAngle,
+        sweep * pctTheta,
+        false,
+        elapsedPainter,
+      );
     }
 
-    paintLabels(labels);
+    // Draw the handle AFTER the elapsed arc so there is no seam
+    final handlePoint = getOffsetForTheta(theta, trackCenterRadius);
+    canvas.drawCircle(
+      handlePoint,
+      handleRadius,
+      Paint()
+        ..color = accentColor
+        ..isAntiAlias = true,
+    );
+    canvas.drawCircle(
+      handlePoint,
+      4.0,
+      Paint()
+        ..color = onAccentColor
+        ..isAntiAlias = true,
+    );
+
+    // Paint the tick labels cleanly inside the inner circle
+    final labelRadius = math.max(12.0, innerRadius - 18.0);
+    final labelThetaIncrement = -_kTwoPi / labels.length;
+    var labelTheta = _kPiByTwo;
+    for (final label in labels) {
+      final labelOffset = Offset(-label.width / 2.0, -label.height / 2.0);
+      label.paint(
+        canvas,
+        getOffsetForTheta(labelTheta, labelRadius) + labelOffset,
+      );
+      labelTheta += labelThetaIncrement;
+    }
+
+    // Draw centered duration readout with clean vertical spacing
+    final theme = Theme.of(context);
+    final minutes = (multiplier == 0) ? '' : '${multiplier}m ';
+    final valueText = '$minutes$secondHand';
+    final valueFontSize = math.min(radius * 0.24, 24.0);
+    final unitFontSize = math.min(radius * 0.13, 13.0);
+
+    final textDurationValuePainter = TextPainter(
+      textAlign: TextAlign.center,
+      text: TextSpan(
+        text: valueText,
+        style: theme.textTheme.headlineMedium?.copyWith(
+          fontSize: valueFontSize,
+          fontWeight: FontWeight.w600,
+          color: theme.colorScheme.onSurface,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+      textDirection: textDirection,
+    )..layout();
+
+    final textUnitPainter = TextPainter(
+      textAlign: TextAlign.center,
+      text: TextSpan(
+        text: 'sec',
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontSize: unitFontSize,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+      textDirection: textDirection,
+    )..layout();
+
+    const spacing = 4.0;
+    final totalHeight =
+        textDurationValuePainter.height + spacing + textUnitPainter.height;
+    final valueTop = center.dy - totalHeight / 2.0;
+
+    textDurationValuePainter.paint(
+      canvas,
+      Offset(center.dx - textDurationValuePainter.width / 2.0, valueTop),
+    );
+    textUnitPainter.paint(
+      canvas,
+      Offset(
+        center.dx - textUnitPainter.width / 2.0,
+        valueTop + textDurationValuePainter.height + spacing,
+      ),
+    );
   }
 
   @override
   bool shouldRepaint(_DialPainter oldPainter) {
     return oldPainter.labels != labels ||
         oldPainter.backgroundColor != backgroundColor ||
+        oldPainter.innerColor != innerColor ||
         oldPainter.accentColor != accentColor ||
-        oldPainter.theta != theta;
+        oldPainter.onAccentColor != onAccentColor ||
+        oldPainter.theta != theta ||
+        oldPainter.multiplier != multiplier ||
+        oldPainter.secondHand != secondHand;
   }
 }
 
@@ -201,19 +227,30 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
       CurvedAnimation(parent: _thetaController!, curve: Curves.fastOutSlowIn),
     )..addListener(() => setState(() {}));
     _thetaController!.addStatusListener((status) {
-      //      if (status == AnimationStatus.completed && _hours != _snappedHours) {
-      //        _hours = _snappedHours;
       if (status == AnimationStatus.completed) {
         _minutes = _minuteHand(_turningAngle);
         _seconds = _secondHand(_turningAngle);
         setState(() {});
       }
     });
-    //    _hours = widget.duration.inHours;
 
     _turningAngle = _kPiByTwo - widget.duration.inSeconds / 60.0 * _kTwoPi;
     _minutes = _minuteHand(_turningAngle);
     _seconds = _secondHand(_turningAngle);
+  }
+
+  @override
+  void didUpdateWidget(_Dial oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.duration != oldWidget.duration && !_dragging) {
+      _turningAngle = math.min(
+        _kPiByTwo,
+        _kPiByTwo - widget.duration.inSeconds / 60.0 * _kTwoPi,
+      );
+      _minutes = _minuteHand(_turningAngle);
+      _seconds = _secondHand(_turningAngle);
+      _animateTo(_getThetaForDuration(widget.duration));
+    }
   }
 
   late ThemeData themeData;
@@ -269,20 +306,12 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
     return (_kPiByTwo - (duration.inSeconds % 60) / 60.0 * _kTwoPi) % _kTwoPi;
   }
 
-  Duration _getTimeForTheta(double theta) {
-    return _angleToDuration(_turningAngle);
-  }
-
   Duration _notifyOnChangedIfNeeded() {
-    //    final Duration current = _getTimeForTheta(_theta.value);
-    //    var d = Duration(hours: _hours, minutes: current.inMinutes % 60);
     _minutes = _minuteHand(_turningAngle);
     _seconds = _secondHand(_turningAngle);
 
-    var d = _angleToDuration(_turningAngle);
-
-    widget.onChanged!(d);
-
+    final d = _angleToDuration(_turningAngle);
+    widget.onChanged?.call(d);
     return d;
   }
 
@@ -291,11 +320,10 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
       final offset = _position! - _center!;
       final angle = (math.atan2(offset.dx, offset.dy) - _kPiByTwo) % _kTwoPi;
 
-      // Stop accidental abrupt pans from making the dial seem like it starts from 1h.
-      // (happens when wanting to pan from 0 clockwise, but when doing so quickly, one actually pans from before 0 (e.g. setting the duration to 59mins, and then crossing 0, which would then mean 1h 1min).
+      // Stop accidental abrupt CCW pans past 0s when on the first turn.
       if (angle >= _kCircleTop &&
           _theta.value <= _kCircleTop &&
-          _theta.value >= 0.1 && // to allow the radians sign change at 15mins.
+          _theta.value >= 0.1 &&
           _minutes == 0) {
         return;
       }
@@ -312,69 +340,65 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
   void _handlePanStart(DragStartDetails details) {
     assert(!_dragging);
     _dragging = true;
+    _thetaController?.stop();
     final RenderBox box = context.findRenderObject() as RenderBox;
     _position = box.globalToLocal(details.globalPosition);
     _center = box.size.center(Offset.zero);
-    //_updateThetaForPan();
     _notifyOnChangedIfNeeded();
   }
 
   void _handlePanUpdate(DragUpdateDetails details) {
-    var oldTheta = _theta.value;
+    final oldTheta = _theta.value;
     _position = _position! + details.delta;
     _updateThetaForPan();
-    var newTheta = _theta.value;
-    //    _updateRotations(oldTheta, newTheta);
+    final newTheta = _theta.value;
     _updateTurningAngle(oldTheta, newTheta);
+    if (_turningAngle >= _kPiByTwo) {
+      setState(() {
+        _thetaTween!
+          ..begin = _kPiByTwo
+          ..end = _kPiByTwo;
+      });
+    }
     _notifyOnChangedIfNeeded();
   }
 
   int _minuteHand(double angle) {
-    return _angleToDuration(angle).inMinutes.toInt();
+    return math.max(0, _angleToDuration(angle).inMinutes);
   }
 
   int _secondHand(double angle) {
-    // Result is in [0; 59], even if overall time is >= 1 hour
-    return (_angleToSeconds(angle) % 60.0).toInt();
+    final total = math.max(0.0, _angleToSeconds(angle));
+    return (total % 60.0).toInt();
   }
 
   Duration _angleToDuration(double angle) {
-    return _secondToDuration(_angleToSeconds(angle));
+    return _secondToDuration(math.max(0.0, _angleToSeconds(angle)));
   }
 
-  Duration _secondToDuration(seconds) {
+  Duration _secondToDuration(double seconds) {
+    final clamped = math.max(0.0, seconds);
     return Duration(
-      minutes: (seconds ~/ 60).toInt(),
-      seconds: (seconds % 60.0).toInt(),
+      minutes: (clamped ~/ 60).toInt(),
+      seconds: (clamped % 60.0).toInt(),
     );
   }
 
   double _angleToSeconds(double angle) {
-    // Coordinate transformation from mathematical COS to dial COS
-    var dialAngle = _kPiByTwo - angle;
-
-    // Turn dial angle into minutes, may go beyond 60 minutes (multiple turns)
+    final dialAngle = _kPiByTwo - angle;
     return dialAngle / _kTwoPi * 60.0;
   }
 
   void _updateTurningAngle(double oldTheta, double newTheta) {
-    // Register any angle by which the user has turned the dial.
-    //
-    // The resulting turning angle fully captures the state of the dial,
-    // including multiple turns (= full hours). The [_turningAngle] is in
-    // mathematical coordinate system, i.e. 3-o-clock position being zero, and
-    // increasing counter clock wise.
-
-    // From positive to negative (in mathematical COS)
+    double delta;
     if (newTheta > 1.5 * math.pi && oldTheta < 0.5 * math.pi) {
-      _turningAngle = _turningAngle - ((_kTwoPi - newTheta) + oldTheta);
-    }
-    // From negative to positive (in mathematical COS)
-    else if (newTheta < 0.5 * math.pi && oldTheta > 1.5 * math.pi) {
-      _turningAngle = _turningAngle + ((_kTwoPi - oldTheta) + newTheta);
+      delta = -((_kTwoPi - newTheta) + oldTheta);
+    } else if (newTheta < 0.5 * math.pi && oldTheta > 1.5 * math.pi) {
+      delta = (_kTwoPi - oldTheta) + newTheta;
     } else {
-      _turningAngle = _turningAngle + (newTheta - oldTheta);
+      delta = newTheta - oldTheta;
     }
+    _turningAngle = math.min(_kPiByTwo, _turningAngle + delta);
   }
 
   void _handlePanEnd(DragEndDetails details) {
@@ -382,25 +406,33 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
     _dragging = false;
     _position = null;
     _center = null;
-    //_notifyOnChangedIfNeeded();
-    //_animateTo(_getThetaForDuration(widget.duration));
   }
 
   void _handleTapUp(TapUpDetails details) {
     final RenderBox box = context.findRenderObject() as RenderBox;
     _position = box.globalToLocal(details.globalPosition);
     _center = box.size.center(Offset.zero);
-    _updateThetaForPan();
+    final offset = _position! - _center!;
+    final targetTheta =
+        (math.atan2(offset.dx, offset.dy) - _kPiByTwo) % _kTwoPi;
+    final tappedSeconds = ((0.25 - targetTheta / _kTwoPi) % 1.0) * 60.0;
+    final totalSeconds = (_minutes * 60.0) + tappedSeconds;
+    _turningAngle = math.min(
+      _kPiByTwo,
+      _kPiByTwo - (totalSeconds / 60.0) * _kTwoPi,
+    );
     _notifyOnChangedIfNeeded();
-
-    _animateTo(_getThetaForDuration(_getTimeForTheta(_theta.value)));
+    _animateTo(targetTheta);
     _dragging = false;
     _position = null;
     _center = null;
   }
 
-  List<TextPainter> _buildSeconds(TextTheme textTheme) {
-    final style = textTheme.titleMedium;
+  List<TextPainter> _buildSeconds(TextTheme textTheme, Color labelColor) {
+    final style = textTheme.labelMedium?.copyWith(
+      color: labelColor,
+      fontWeight: FontWeight.w500,
+    );
 
     const secondsMarkerValues = <Duration>[
       Duration(seconds: 0),
@@ -418,8 +450,8 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
     ];
 
     final labels = <TextPainter>[];
-    for (var duration in secondsMarkerValues) {
-      var painter = TextPainter(
+    for (final duration in secondsMarkerValues) {
+      final painter = TextPainter(
         text: TextSpan(style: style, text: duration.inSeconds.toString()),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -430,17 +462,12 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    Color? backgroundColor;
-    switch (themeData.brightness) {
-      case Brightness.light:
-        backgroundColor = Colors.grey[200];
-        break;
-      case Brightness.dark:
-        backgroundColor = themeData.colorScheme.surface;
-        break;
-    }
-
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final backgroundColor = colorScheme.surfaceContainerHigh;
+    final innerColor = theme.brightness == Brightness.light
+        ? colorScheme.surfaceContainerLowest
+        : colorScheme.surfaceContainerLow;
 
     int? selectedDialValue;
     _minutes = _minuteHand(_turningAngle);
@@ -459,9 +486,11 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
           secondHand: _seconds,
           context: context,
           selectedValue: selectedDialValue,
-          labels: _buildSeconds(theme.textTheme),
+          labels: _buildSeconds(theme.textTheme, colorScheme.onSurfaceVariant),
           backgroundColor: backgroundColor,
-          accentColor: themeData.colorScheme.secondary,
+          innerColor: innerColor,
+          accentColor: colorScheme.primary,
+          onAccentColor: colorScheme.onPrimary,
           theta: _theta.value,
           textDirection: Directionality.of(context),
         ),
@@ -471,18 +500,9 @@ class _DialState extends State<_Dial> with SingleTickerProviderStateMixin {
 }
 
 /// A duration picker designed to appear inside a popup dialog.
-///
-/// Pass this widget to [showDialog]. The value returned by [showDialog] is the
-/// selected [Duration] if the user taps the "OK" button, or null if the user
-/// taps the "CANCEL" button. The selected time is reported by calling
-/// [Navigator.pop].
 class _DurationPickerDialog extends StatefulWidget {
-  /// Creates a duration picker.
-  ///
-  /// [initialTime] must not be null.
   const _DurationPickerDialog({required this.initialTime, this.snapToMins});
 
-  /// The duration initially selected when the dialog is shown.
   final Duration initialTime;
   final double? snapToMins;
 
@@ -539,34 +559,44 @@ class _DurationPickerDialogState extends State<_DurationPickerDialog> {
       ),
     );
 
-    final Widget actions = OverflowBar(
-      children: <Widget>[
-        TextButton(
-          onPressed: _handleCancel,
-          child: Text(localizations.cancelButtonLabel),
-        ),
-        TextButton(
-          onPressed: _handleOk,
-          child: Text(localizations.okButtonLabel),
-        ),
-      ],
+    final Widget actions = Padding(
+      padding: const EdgeInsets.only(right: 12.0, bottom: 8.0, left: 12.0),
+      child: OverflowBar(
+        alignment: MainAxisAlignment.end,
+        spacing: 8.0,
+        children: <Widget>[
+          TextButton(
+            onPressed: _handleCancel,
+            child: Text(
+              localizations.cancelButtonLabel,
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          TextButton(
+            onPressed: _handleOk,
+            child: Text(
+              localizations.okButtonLabel,
+              style: TextStyle(color: theme.colorScheme.primary),
+            ),
+          ),
+        ],
+      ),
     );
 
-    final dialog = Dialog(
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.0)),
+      clipBehavior: Clip.antiAlias,
+      backgroundColor:
+          theme.dialogTheme.backgroundColor ??
+          theme.colorScheme.surfaceContainerHigh,
       child: OrientationBuilder(
         builder: (context, orientation) {
-          final Widget pickerAndActions = Container(
-            color:
-                theme.dialogTheme.backgroundColor ?? theme.colorScheme.surface,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Expanded(
-                  child: picker,
-                ), // picker grows and shrinks with the available space
-                actions,
-              ],
-            ),
+          final Widget pickerAndActions = Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Expanded(child: picker),
+              actions,
+            ],
           );
 
           switch (orientation) {
@@ -594,34 +624,10 @@ class _DurationPickerDialogState extends State<_DurationPickerDialog> {
         },
       ),
     );
-
-    return Theme(
-      data: theme.copyWith(
-        dialogTheme: DialogThemeData(backgroundColor: Colors.transparent),
-      ),
-      child: dialog,
-    );
-  }
-
-  @override
-  void dispose() {
-    super.dispose();
   }
 }
 
 /// Shows a dialog containing the duration picker.
-///
-/// The returned Future resolves to the duration selected by the user when the user
-/// closes the dialog. If the user cancels the dialog, null is returned.
-///
-/// To show a dialog with [initialTime] equal to the current time:
-///
-/// ```dart
-/// showDurationPicker(
-///   initialTime: new Duration.now(),
-///   context: context,
-/// );
-/// ```
 Future<Duration?> showDurationPicker({
   required BuildContext context,
   required Duration initialTime,

@@ -20,75 +20,85 @@ class PlaylistDetail extends StatefulWidget {
 }
 
 class _PlaylistDetailState extends State<PlaylistDetail> {
-  final List<EpisodeBrief> _selectedEpisodes = [];
-  bool? _resetSelected;
+  final Map<String, EpisodeBrief> _selectedByUrl = {};
 
-  @override
-  void initState() {
-    _resetSelected = false;
-    super.initState();
+  void _toggleSelect(EpisodeBrief episode) {
+    setState(() {
+      if (_selectedByUrl.containsKey(episode.enclosureUrl)) {
+        _selectedByUrl.remove(episode.enclosureUrl);
+      } else {
+        _selectedByUrl[episode.enclosureUrl] = episode;
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final s = context.s;
+    final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
+    final hasSelection = _selectedByUrl.isNotEmpty;
     return Scaffold(
+      backgroundColor: context.background,
       appBar: AppBar(
+        backgroundColor: context.background,
+        scrolledUnderElevation: 0,
         leading: IconButton(
-          splashRadius: 20,
-          icon: Icon(Icons.close),
-          tooltip: context.s.back,
+          icon: const Icon(Icons.close),
+          tooltip: s.back,
           onPressed: () {
             Navigator.maybePop(context);
           },
         ),
         title: Text(
-          _selectedEpisodes.isEmpty
-              ? widget.playlist.isQueue
+          hasSelection
+              ? s.selected(_selectedByUrl.length)
+              : (widget.playlist.isQueue
                     ? s.queue
-                    : widget.playlist.name!
-              : s.selected(_selectedEpisodes.length),
+                    : (widget.playlist.name ?? '')),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          if (_selectedEpisodes.isNotEmpty)
+          if (hasSelection)
             IconButton(
-              splashRadius: 20,
-              icon: Icon(Icons.delete_outline_rounded),
+              tooltip: s.remove,
+              icon: const Icon(Icons.delete_outline_rounded),
               onPressed: () {
+                final toRemove = _selectedByUrl.values.toList();
                 context.read<AudioPlayerNotifier>().removeEpisodeFromPlaylist(
                   widget.playlist,
-                  episodes: _selectedEpisodes,
+                  episodes: toRemove,
                 );
-                setState(_selectedEpisodes.clear);
+                setState(_selectedByUrl.clear);
               },
             ),
-          if (_selectedEpisodes.isNotEmpty)
+          if (hasSelection)
             IconButton(
-              splashRadius: 20,
-              icon: Icon(Icons.select_all_outlined),
+              tooltip: s.clear,
+              icon: const Icon(Icons.deselect_rounded),
               onPressed: () {
-                setState(() {
-                  _selectedEpisodes.clear();
-                  _resetSelected = !_resetSelected!;
-                });
+                setState(_selectedByUrl.clear);
               },
             ),
           IconButton(
-            splashRadius: 20,
-            icon: Icon(Icons.more_vert),
-            onPressed: () =>
-                generalSheet(
-                  context,
-                  title: widget.playlist.name,
-                  child: _PlaylistSetting(widget.playlist),
-                ).then((value) {
-                  if (!context.read<AudioPlayerNotifier>().playlists.contains(
-                    widget.playlist,
-                  )) {
-                    Navigator.pop(context);
-                  }
-                  setState(() {});
-                }),
+            tooltip: s.menu,
+            icon: const Icon(Icons.more_vert),
+            onPressed: () {
+              final audio = context.read<AudioPlayerNotifier>();
+              final navigator = Navigator.of(context);
+              generalSheet(
+                context,
+                title: widget.playlist.isQueue ? s.queue : widget.playlist.name,
+                child: _PlaylistSetting(widget.playlist),
+              ).then((value) {
+                if (!mounted) return;
+                if (!audio.playlists.contains(widget.playlist)) {
+                  navigator.pop();
+                  return;
+                }
+                setState(() {});
+              });
+            },
           ),
         ],
       ),
@@ -96,40 +106,75 @@ class _PlaylistDetailState extends State<PlaylistDetail> {
         selector: (_, audio) => audio.playlists,
         builder: (_, data, _) {
           final playlist = data.firstWhereOrNull((e) => e == widget.playlist);
-          final episodes = playlist?.episodes ?? [];
+          final episodes =
+              playlist?.episodes.whereType<EpisodeBrief>().toList() ??
+              const <EpisodeBrief>[];
+
+          if (episodes.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.playlist_play_rounded,
+                      size: 48,
+                      color: context.onSurfaceVariant.withValues(alpha: 0.45),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      s.noEpisodeRecent,
+                      textAlign: TextAlign.center,
+                      style: context.textTheme.bodyMedium?.copyWith(
+                        color: context.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
           return ReorderableListView.builder(
+            buildDefaultDragHandles: false,
+            padding: EdgeInsets.only(bottom: 16 + bottomPadding),
+            proxyDecorator: (child, index, animation) {
+              return Material(
+                elevation: 6,
+                color: context.primaryColor,
+                shadowColor: Colors.black26,
+                child: child,
+              );
+            },
             onReorderItem: (oldIndex, newIndex) {
               if (widget.playlist.isQueue) {
                 context.read<AudioPlayerNotifier>().reorderPlaylist(
                   oldIndex,
                   newIndex,
                 );
-                setState(() {});
               } else {
                 context.read<AudioPlayerNotifier>().reorderEpisodesInPlaylist(
                   widget.playlist,
                   oldIndex: oldIndex,
                   newIndex: newIndex,
                 );
-                setState(() {});
               }
+              setState(() {});
             },
             scrollDirection: Axis.vertical,
             itemCount: episodes.length,
             itemBuilder: (context, index) {
               final episode = episodes[index];
+              final isSelected = _selectedByUrl.containsKey(
+                episode.enclosureUrl,
+              );
               return _PlaylistItem(
                 episode,
-                key: ValueKey(episode!.enclosureUrl),
-                onSelect: (episode) {
-                  _selectedEpisodes.add(episode);
-                  setState(() {});
-                },
-                onRemove: (episode) {
-                  _selectedEpisodes.remove(episode);
-                  setState(() {});
-                },
-                reset: _resetSelected,
+                key: ValueKey(episode.enclosureUrl),
+                index: index,
+                isSelected: isSelected,
+                onToggle: _toggleSelect,
               );
             },
           );
@@ -140,15 +185,15 @@ class _PlaylistDetailState extends State<PlaylistDetail> {
 }
 
 class _PlaylistItem extends StatefulWidget {
-  final EpisodeBrief? episode;
-  final bool? reset;
-  final ValueChanged<EpisodeBrief> onSelect;
-  final ValueChanged<EpisodeBrief> onRemove;
+  final EpisodeBrief episode;
+  final int index;
+  final bool isSelected;
+  final ValueChanged<EpisodeBrief> onToggle;
   const _PlaylistItem(
     this.episode, {
-    required this.onSelect,
-    required this.onRemove,
-    this.reset,
+    required this.index,
+    required this.isSelected,
+    required this.onToggle,
     super.key,
   });
 
@@ -158,25 +203,33 @@ class _PlaylistItem extends StatefulWidget {
 
 class __PlaylistItemState extends State<_PlaylistItem>
     with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _animation;
+  late final AnimationController _controller;
+  late final Animation<double> _animation;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 500),
+      duration: const Duration(milliseconds: 320),
+      value: widget.isSelected ? 1.0 : 0.0,
     );
-    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
+    _animation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeInOutCubic,
+    );
   }
 
   @override
   void didUpdateWidget(covariant _PlaylistItem oldWidget) {
-    if (oldWidget.reset != widget.reset && _animation.value == 1.0) {
-      _controller.reverse();
-    }
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.isSelected != widget.isSelected) {
+      if (widget.isSelected) {
+        _controller.forward();
+      } else {
+        _controller.reverse();
+      }
+    }
   }
 
   @override
@@ -185,130 +238,175 @@ class __PlaylistItemState extends State<_PlaylistItem>
     super.dispose();
   }
 
-  Widget _episodeTag(String text, Color? color) {
-    if (text == '') {
-      return Center();
+  String _formatDuration(BuildContext context, int seconds) {
+    if (seconds < 60) return '${seconds}s';
+    return context.s.minsCount(seconds ~/ 60);
+  }
+
+  String _formatSize(int bytes) {
+    if (bytes < 1000000) {
+      final kb = (bytes / 1000).round();
+      return '${kb < 1 ? 1 : kb} KB';
     }
+    return '${bytes ~/ 1000000} MB';
+  }
+
+  Widget _episodeChip({
+    required String text,
+    required Color backgroundColor,
+    required Color foregroundColor,
+  }) {
     return Container(
       decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(15.0),
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(12),
       ),
-      height: 25.0,
-      margin: EdgeInsets.only(right: 10.0),
-      padding: EdgeInsets.symmetric(horizontal: 8.0),
-      alignment: Alignment.center,
-      child: Text(text, style: TextStyle(fontSize: 14.0, color: Colors.black)),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      child: Text(
+        text,
+        style: context.textTheme.labelSmall?.copyWith(
+          color: foregroundColor,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = context.s;
-    final episode = widget.episode!;
+    final episode = widget.episode;
     final c = episode.backgroudColor(context);
+    final duration = episode.duration ?? 0;
+    final enclosureLength = episode.enclosureLength ?? 0;
     final avatarChild = CircleAvatar(
-      backgroundColor: c.withValues(alpha: 0.5),
+      radius: 20,
+      backgroundColor: c.withValues(alpha: 0.35),
       backgroundImage: resizedEpisodeAvatar(episode, 40, context),
     );
-    return SizedBox(
-      height: 90.0,
+    return Material(
+      color: widget.isSelected
+          ? context.priamryContainer.withValues(alpha: 0.35)
+          : context.primaryColor,
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Expanded(
-            child: ListTile(
-              contentPadding: EdgeInsets.symmetric(vertical: 8),
-              onTap: () {
-                if (_animation.value == 0) {
-                  _controller.forward();
-                  widget.onSelect(episode);
-                } else {
-                  _controller.reverse();
-                  widget.onRemove(episode);
-                }
-              },
-              title: Container(
-                padding: EdgeInsets.fromLTRB(0, 5.0, 20.0, 5.0),
-                child: Text(
-                  episode.title!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              leading: Row(
-                mainAxisAlignment: MainAxisAlignment.start,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.unfold_more, color: c),
-                  RepaintBoundary(
-                    child: AnimatedBuilder(
-                      animation: _animation,
-                      child: avatarChild,
-                      builder: (context, child) {
-                        final fraction = _animation.value;
-                        return Transform(
-                          alignment: FractionalOffset.center,
-                          transform: Matrix4.identity()
-                            ..setEntry(3, 2, 0.001)
-                            ..rotateY(math.pi * fraction),
-                          child: fraction < 0.5
-                              ? child
-                              : CircleAvatar(
-                                  backgroundColor:
-                                      context.accentColor.withAlpha(70),
-                                  child: Transform(
-                                    alignment: FractionalOffset.center,
-                                    transform: Matrix4.identity()
-                                      ..setEntry(3, 2, 0.001)
-                                      ..rotateY(math.pi),
-                                    child: Icon(Icons.done),
-                                  ),
-                                ),
-                        );
-                      },
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 8,
+            ),
+            onTap: () => widget.onToggle(episode),
+            leading: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                ReorderableDragStartListener(
+                  index: widget.index,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 10, top: 8, bottom: 8),
+                    child: Icon(
+                      Icons.drag_handle_rounded,
+                      color: context.onSurfaceVariant,
+                      size: 22,
                     ),
                   ),
-                ],
-              ),
-              subtitle: Container(
-                padding: EdgeInsets.only(top: 5, bottom: 5),
-                height: 35,
-                child: Row(
-                  children: <Widget>[
-                    if (episode.explicit == 1)
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.red[800],
-                          shape: BoxShape.circle,
-                        ),
-                        height: 25.0,
-                        width: 25.0,
-                        margin: EdgeInsets.only(right: 10.0),
-                        alignment: Alignment.center,
-                        child: Text('E', style: TextStyle(color: Colors.white)),
-                      ),
-                    if (episode.duration != 0)
-                      _episodeTag(
-                        episode.duration == 0
-                            ? ''
-                            : s.minsCount(episode.duration! ~/ 60),
-                        Colors.cyan[300],
-                      ),
-                    if (episode.enclosureLength != null)
-                      _episodeTag(
-                        episode.enclosureLength == 0
-                            ? ''
-                            : '${episode.enclosureLength! ~/ 1000000}MB',
-                        Colors.lightBlue[300],
-                      ),
-                  ],
                 ),
+                RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: _animation,
+                    child: avatarChild,
+                    builder: (context, child) {
+                      final fraction = _animation.value;
+                      return Transform(
+                        alignment: FractionalOffset.center,
+                        transform: Matrix4.identity()
+                          ..setEntry(3, 2, 0.001)
+                          ..rotateY(math.pi * fraction),
+                        child: fraction < 0.5
+                            ? child
+                            : CircleAvatar(
+                                radius: 20,
+                                backgroundColor: context.accentColor,
+                                child: Transform(
+                                  alignment: FractionalOffset.center,
+                                  transform: Matrix4.identity()
+                                    ..setEntry(3, 2, 0.001)
+                                    ..rotateY(math.pi),
+                                  child: Icon(
+                                    Icons.done_rounded,
+                                    color: context.onPrimary,
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+            title: Text(
+              episode.title ?? '',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: context.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w500,
               ),
             ),
+            subtitle:
+                (episode.explicit == 1 || duration > 0 || enclosureLength > 0)
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        if (episode.explicit == 1)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: context.colorScheme.errorContainer,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'E',
+                              style: context.textTheme.labelSmall?.copyWith(
+                                color: context.colorScheme.onErrorContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        if (duration > 0)
+                          _episodeChip(
+                            text: _formatDuration(context, duration),
+                            backgroundColor:
+                                context.colorScheme.secondaryContainer,
+                            foregroundColor:
+                                context.colorScheme.onSecondaryContainer,
+                          ),
+                        if (enclosureLength > 0)
+                          _episodeChip(
+                            text: _formatSize(enclosureLength),
+                            backgroundColor:
+                                context.colorScheme.tertiaryContainer,
+                            foregroundColor:
+                                context.colorScheme.onTertiaryContainer,
+                          ),
+                      ],
+                    ),
+                  )
+                : null,
           ),
-          Divider(height: 2),
+          Divider(
+            height: 1,
+            indent: 16,
+            endIndent: 16,
+            color: context.outlineVariant.withValues(alpha: 0.4),
+          ),
         ],
       ),
     );
@@ -324,14 +422,42 @@ class _PlaylistSetting extends StatefulWidget {
 }
 
 class __PlaylistSettingState extends State<_PlaylistSetting> {
-  late bool _clearConfirm;
-  late bool _removeConfirm;
+  bool _clearConfirm = false;
+  bool _removeConfirm = false;
 
-  @override
-  void initState() {
-    _clearConfirm = false;
-    _removeConfirm = false;
-    super.initState();
+  Widget _confirmStrip({
+    required VoidCallback onCancel,
+    required VoidCallback onConfirm,
+  }) {
+    final s = context.s;
+    return Container(
+      width: double.infinity,
+      color: context.surfaceContainerHigh,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          TextButton(
+            onPressed: onCancel,
+            child: Text(
+              s.cancel,
+              style: TextStyle(color: context.onSurfaceVariant),
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: context.error),
+            onPressed: onConfirm,
+            child: Text(
+              s.confirm,
+              style: TextStyle(
+                color: context.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -339,121 +465,87 @@ class __PlaylistSettingState extends State<_PlaylistSetting> {
     final s = context.s;
     final textStyle = context.textTheme.bodyMedium;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (!widget.playlist.isLocal!)
+        if (!(widget.playlist.isLocal ?? false))
           ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             onTap: () {
-              setState(() => _clearConfirm = true);
+              setState(() {
+                _removeConfirm = false;
+                _clearConfirm = !_clearConfirm;
+              });
             },
             dense: true,
-            title: Row(
-              children: [
-                Icon(Icons.clear_all_outlined, size: 18),
-                SizedBox(width: 20),
-                Text(s.clearAll, style: textStyle),
-              ],
+            leading: Icon(
+              Icons.clear_all_outlined,
+              size: 20,
+              color: context.onSurfaceVariant,
             ),
+            title: Text(s.clearAll, style: textStyle),
           ),
         if (_clearConfirm)
-          Container(
-            width: double.infinity,
-            color: context.primaryColorDark,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                TextButton(
-                  onPressed: () => setState(() {
-                    _clearConfirm = false;
-                  }),
-                  child: Text(
-                    s.cancel,
-                    style: TextStyle(color: Colors.grey[600]),
-                  ),
-                ),
-                TextButton(
-                  style: ButtonStyle(
-                    overlayColor: WidgetStatePropertyAll(
-                      Colors.red.withAlpha(70),
-                    ),
-                  ),
-                  onPressed: () async {
-                    context.read<AudioPlayerNotifier>().clearPlaylist(
-                      widget.playlist,
-                    );
-                    Navigator.of(context).pop();
-                  },
-                  child: Text(s.confirm, style: TextStyle(color: Colors.red)),
-                ),
-              ],
-            ),
+          _confirmStrip(
+            onCancel: () => setState(() => _clearConfirm = false),
+            onConfirm: () {
+              context.read<AudioPlayerNotifier>().clearPlaylist(
+                widget.playlist,
+              );
+              Navigator.of(context).pop();
+            },
           ),
         if (widget.playlist.name != 'Queue')
           ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
             onTap: () {
-              setState(() => _removeConfirm = true);
+              setState(() {
+                _clearConfirm = false;
+                _removeConfirm = !_removeConfirm;
+              });
             },
             dense: true,
-            title: Row(
-              children: [
-                Icon(Icons.delete, color: Colors.red, size: 18),
-                SizedBox(width: 20),
-                Text(
-                  s.remove,
-                  style: textStyle!.copyWith(
-                    color: Colors.red,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
+            leading: Icon(Icons.delete_outline, color: context.error, size: 20),
+            title: Text(
+              s.remove,
+              style: textStyle?.copyWith(
+                color: context.error,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         if (_removeConfirm)
-          Container(
-            width: double.infinity,
-            color: context.primaryColorDark,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                TextButton(
-                  onPressed: () => setState(() {
-                    _removeConfirm = false;
-                  }),
-                  child: Text(
-                    s.cancel,
-                    style: TextStyle(color: Colors.grey[600]),
-                  ),
-                ),
-                TextButton(
-                  style: ButtonStyle(
-                    overlayColor: WidgetStatePropertyAll(
-                      Colors.red.withAlpha(70),
-                    ),
-                  ),
-                  onPressed: () async {
-                    context.read<AudioPlayerNotifier>().deletePlaylist(
-                      widget.playlist,
-                    );
-                    Navigator.of(context).pop();
-                  },
-                  child: Text(s.confirm, style: TextStyle(color: Colors.red)),
-                ),
-              ],
-            ),
+          _confirmStrip(
+            onCancel: () => setState(() => _removeConfirm = false),
+            onConfirm: () {
+              context.read<AudioPlayerNotifier>().deletePlaylist(
+                widget.playlist,
+              );
+              Navigator.of(context).pop();
+            },
           ),
         if (widget.playlist.isQueue)
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.info_outline,
-                  size: 16,
-                  color: context.textColor.withAlpha(90),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: context.onSurfaceVariant,
+                  ),
                 ),
-                Text(
-                  s.defaultQueueReminder,
-                  style: TextStyle(color: context.textColor.withAlpha(90)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.defaultQueueReminder,
+                    style: context.textTheme.bodySmall?.copyWith(
+                      color: context.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ],
             ),

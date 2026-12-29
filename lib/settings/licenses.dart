@@ -1,19 +1,19 @@
-const String apacheLicense = "Apache License 2.0";
-const String mit = "MIT License";
-const String bsd = "BSD 3-Clause";
-const String gpl = "GPL 3.0";
-const String font = "Open Font License";
+const String apacheLicense = 'Apache License 2.0';
+const String mit = 'MIT License';
+const String bsd = 'BSD 3-Clause';
+const String gpl = 'GPL 3.0';
+const String font = 'Open Font License';
 
 class Libries {
-  String name;
-  String license;
-  String link;
-  Libries(this.name, this.license, this.link);
+  final String name;
+  final String license;
+  final String link;
+  const Libries(this.name, this.license, this.link);
 }
 
-List<Libries> google = [
+const List<Libries> google = [
   Libries(
-    'Android X',
+    'AndroidX',
     apacheLicense,
     'https://source.android.com/setup/start/licenses',
   ),
@@ -24,18 +24,18 @@ List<Libries> google = [
   ),
 ];
 
-List<Libries> fonts = [
+const List<Libries> fonts = [
   Libries(
     'Libre Baskerville',
     font,
-    "https://fonts.google.com/specimen/Libre+Baskerville",
+    'https://fonts.google.com/specimen/Libre+Baskerville',
   ),
-  Libries('Teko', font, "https://fonts.google.com/specimen/Teko"),
-  Libries('Martel', font, "https://fonts.google.com/specimen/Martel"),
-  Libries('Bitter', font, "https://fonts.google.com/specimen/Bitter"),
+  Libries('Teko', font, 'https://fonts.google.com/specimen/Teko'),
+  Libries('Martel', font, 'https://fonts.google.com/specimen/Martel'),
+  Libries('Bitter', font, 'https://fonts.google.com/specimen/Bitter'),
 ];
 
-List<Libries> plugins = [
+const List<Libries> plugins = [
   Libries('webfeed', mit, 'https://pub.dev/packages/webfeed'),
   Libries('json_annotation', bsd, 'https://pub.dev/packages/json_annotation'),
   Libries('sqflite', mit, 'https://pub.dev/packages/sqflite'),
@@ -99,18 +99,18 @@ List<Libries> plugins = [
     mit,
     'https://pub.dev/packages/extended_nested_scroll_view',
   ),
-  Libries('connectivity', bsd, 'https://pub.dev/packages/connectivity'),
-  Libries('Rxdart', apacheLicense, 'https://pub.dev/packages/rxdart'),
+  Libries(
+    'connectivity_plus',
+    bsd,
+    'https://pub.dev/packages/connectivity_plus',
+  ),
+  Libries('rxdart', apacheLicense, 'https://pub.dev/packages/rxdart'),
   Libries('flutter_isolate', mit, 'https://pub.dev/packages/flutter_isolate'),
   Libries('auto_animated', mit, 'https://pub.dev/packages/auto_animated'),
-  Libries(
-    'wc_flutter_share',
-    apacheLicense,
-    'https://pub.dev/packages/wc_flutter_share',
-  ),
+  Libries('share_plus', bsd, 'https://pub.dev/packages/share_plus'),
   Libries(
     'flutter_time_picker_spinner',
-    'unknow',
+    mit,
     'https://pub.dev/packages/flutter_time_picker_spinner',
   ),
   Libries('focused_menu', mit, 'https://pub.dev/packages/focused_menu'),

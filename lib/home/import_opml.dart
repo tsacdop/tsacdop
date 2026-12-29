@@ -46,19 +46,57 @@ class _ImportState extends State<Import> {
     }
   }
 
-  Widget importColumn(String text, BuildContext context) {
-    return Container(
-      color: context.primaryColorDark,
+  Widget _statusBanner(
+    BuildContext context, {
+    required String text,
+    required IconData icon,
+    bool showProgress = false,
+    bool isError = false,
+    bool isSuccess = false,
+  }) {
+    final scheme = context.colorScheme;
+    final bgColor = isError
+        ? scheme.errorContainer
+        : isSuccess
+        ? scheme.primaryContainer
+        : context.surfaceContainerHigh;
+    final fgColor = isError
+        ? scheme.onErrorContainer
+        : isSuccess
+        ? scheme.onPrimaryContainer
+        : context.onSurface;
+    return Material(
+      color: bgColor,
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const SizedBox(height: 2.0, child: LinearProgressIndicator()),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20.0),
-            height: 20.0,
-            alignment: Alignment.centerLeft,
-            child: Text(text),
+          if (showProgress)
+            SizedBox(
+              height: 2.0,
+              child: LinearProgressIndicator(
+                color: context.accentColor,
+                backgroundColor: context.surfaceContainerHighest,
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+            child: Row(
+              children: <Widget>[
+                Icon(icon, size: 16, color: fgColor),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.textTheme.bodySmall?.copyWith(
+                      color: fgColor,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -87,6 +125,7 @@ class _ImportState extends State<Import> {
   Widget build(BuildContext context) {
     final s = context.s;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Selector<GroupList, (SubscribeState, String?)>(
           selector: (_, subscribeWorker) {
@@ -95,26 +134,56 @@ class _ImportState extends State<Import> {
           },
           builder: (_, data, _) {
             final (state, title) = data;
+            final label = title ?? '';
+            final Widget banner;
             switch (state) {
               case SubscribeState.start:
-                return importColumn(s.notificationSubscribe(title!), context);
+                banner = _statusBanner(
+                  context,
+                  text: s.notificationSubscribe(label),
+                  icon: Icons.rss_feed,
+                  showProgress: true,
+                );
+                break;
               case SubscribeState.subscribe:
-                return importColumn(s.notificaitonFatch(title!), context);
+                banner = _statusBanner(
+                  context,
+                  text: s.notificaitonFatch(label),
+                  icon: Icons.cloud_download_outlined,
+                  showProgress: true,
+                );
+                break;
               case SubscribeState.fetch:
-                return importColumn(s.notificationSuccess(title!), context);
+                banner = _statusBanner(
+                  context,
+                  text: s.notificationSuccess(label),
+                  icon: Icons.check_circle_outline,
+                  isSuccess: true,
+                );
+                break;
               case SubscribeState.exist:
-                return importColumn(
-                  s.notificationSubscribeExisted(title!),
+                banner = _statusBanner(
                   context,
+                  text: s.notificationSubscribeExisted(label),
+                  icon: Icons.info_outline,
                 );
+                break;
               case SubscribeState.error:
-                return importColumn(
-                  s.notificationNetworkError(title!),
+                banner = _statusBanner(
                   context,
+                  text: s.notificationNetworkError(label),
+                  icon: Icons.error_outline,
+                  isError: true,
                 );
+                break;
               default:
-                return const SizedBox.shrink();
+                banner = const SizedBox.shrink();
             }
+            return AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              child: banner,
+            );
           },
         ),
         Selector<RefreshWorker, (RefreshState, String)>(
@@ -124,14 +193,32 @@ class _ImportState extends State<Import> {
           },
           builder: (context, data, _) {
             final (state, title) = data;
+            final Widget banner;
             switch (state) {
               case RefreshState.fetch:
-                return importColumn(s.notificationUpdate(title), context);
+                banner = _statusBanner(
+                  context,
+                  text: s.notificationUpdate(title),
+                  icon: Icons.sync,
+                  showProgress: true,
+                );
+                break;
               case RefreshState.error:
-                return importColumn(s.notificationUpdateError(title), context);
+                banner = _statusBanner(
+                  context,
+                  text: s.notificationUpdateError(title),
+                  icon: Icons.error_outline,
+                  isError: true,
+                );
+                break;
               default:
-                return const SizedBox.shrink();
+                banner = const SizedBox.shrink();
             }
+            return AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              child: banner,
+            );
           },
         ),
       ],

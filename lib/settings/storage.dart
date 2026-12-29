@@ -16,7 +16,7 @@ class StorageSetting extends StatefulWidget {
   const StorageSetting({super.key});
 
   @override
-  _StorageSettingState createState() => _StorageSettingState();
+  State<StorageSetting> createState() => _StorageSettingState();
 }
 
 class _StorageSettingState extends State<StorageSetting>
@@ -42,6 +42,8 @@ class _StorageSettingState extends State<StorageSetting>
   int _autoDeleteDays = 30;
   bool _deleteAfterPlayed = false;
 
+  static const _autoDeleteOptions = <int>[-1, 5, 10, 15, 30];
+
   @override
   void initState() {
     super.initState();
@@ -52,30 +54,35 @@ class _StorageSettingState extends State<StorageSetting>
     final results = await Future.wait<Object?>([
       _getCacheMaxValue(),
       _getAutoDownloadNetwork(),
-      _getDownloadPasition(),
+      _getDownloadPosition(),
       _getAutoDeleteDays(),
-      _getDelteAfterPlayed(),
+      _getDeleteAfterPlayed(),
     ]);
     if (!mounted) return;
-    final cacheMb = results[0] as int;
+    final cacheMb = (results[0] as int).clamp(100, 1000);
     setState(() {
       _autoDownloadNetwork = results[1] as bool;
       _downloadPosition = results[2] as int? ?? 0;
-      _autoDeleteDays = results[3] as int? ?? 30;
+      final loadedDays = results[3] as int? ?? 30;
+      _autoDeleteDays = _autoDeleteOptions.contains(loadedDays)
+          ? loadedDays
+          : 30;
       _deleteAfterPlayed = results[4] as bool;
     });
     if (cacheMb > 100) {
       _controller = AnimationController(
         vsync: this,
-        duration: Duration(milliseconds: cacheMb * 2),
+        duration: Duration(milliseconds: (cacheMb * 1.5).round()),
       );
       _animation =
           Tween<double>(begin: 100, end: cacheMb.toDouble()).animate(
             CurvedAnimation(curve: Curves.easeOutQuart, parent: _controller!),
           )..addListener(() {
-            _cacheValue.value = _animation.value;
+            _cacheValue.value = _animation.value.clamp(100.0, 1000.0);
           });
       _controller!.forward();
+    } else {
+      _cacheValue.value = cacheMb.toDouble();
     }
   }
 
@@ -86,12 +93,21 @@ class _StorageSettingState extends State<StorageSetting>
     super.dispose();
   }
 
+  Widget _sectionHeader(BuildContext context, String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+    child: Text(
+      title,
+      style: context.textTheme.titleSmall?.copyWith(color: context.accentColor),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    var settings = Provider.of<SettingState>(context, listen: false);
+    final settings = Provider.of<SettingState>(context, listen: false);
     final dirs = _dirs;
-    final selectedDir = dirs != null &&
+    final selectedDir =
+        dirs != null &&
             _downloadPosition >= 0 &&
             _downloadPosition < dirs.length
         ? dirs[_downloadPosition]
@@ -104,192 +120,186 @@ class _StorageSettingState extends State<StorageSetting>
           title: Text(s.settingStorage),
           leading: CustomBackButton(),
           elevation: 0,
-          backgroundColor: Theme.of(context).primaryColor,
+          scrolledUnderElevation: 0,
+          backgroundColor: context.background,
         ),
         body: SafeArea(
+          top: false,
           child: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: 16),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Padding(padding: EdgeInsets.all(10.0)),
-                Container(
-                  height: 30.0,
-                  padding: EdgeInsets.symmetric(horizontal: 70),
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    s.network,
-                    style: context.textTheme.bodyLarge!.copyWith(
-                      color: context.accentColor,
+                _sectionHeader(context, s.network),
+                Selector<SettingState, bool>(
+                  selector: (_, settings) => settings.downloadUsingData ?? true,
+                  builder: (_, data, _) => ListTile(
+                    onTap: () => settings.downloadUsingData = !data,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 4,
+                    ),
+                    title: Text(s.settingsNetworkCellular),
+                    subtitle: Text(s.settingsNetworkCellularDes),
+                    trailing: Switch(
+                      value: data,
+                      onChanged: (value) => settings.downloadUsingData = value,
                     ),
                   ),
                 ),
-                Selector<SettingState, bool?>(
-                  selector: (_, settings) => settings.downloadUsingData,
-                  builder: (_, data, _) {
-                    return ListTile(
-                      onTap: () => settings.downloadUsingData = !data,
-                      contentPadding: EdgeInsets.only(
-                        left: 70.0,
-                        right: 25,
-                        bottom: 10,
-                        top: 10,
-                      ),
-                      title: Text(s.settingsNetworkCellular),
-                      subtitle: Text(s.settingsNetworkCellularDes),
-                      trailing: Transform.scale(
-                        scale: 0.9,
-                        child: Switch(
-                          value: data!,
-                          onChanged: (value) =>
-                              settings.downloadUsingData = value,
-                        ),
-                      ),
-                    );
-                  },
-                ),
                 ListTile(
-                  onTap: () async {
-                    final next = !_autoDownloadNetwork;
-                    await _setAudtDownloadNetwork(next);
-                  },
-                  contentPadding: EdgeInsets.only(
-                    left: 70.0,
-                    right: 25,
-                    bottom: 10,
-                    top: 10,
+                  onTap: () => _setAutoDownloadNetwork(!_autoDownloadNetwork),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
                   ),
                   title: Text(s.settingsNetworkCellularAuto),
                   subtitle: Text(s.settingsNetworkCellularAutoDes),
-                  trailing: Transform.scale(
-                    scale: 0.9,
-                    child: Switch(
-                      value: _autoDownloadNetwork,
-                      onChanged: (value) async {
-                        await _setAudtDownloadNetwork(value);
-                      },
-                    ),
+                  trailing: Switch(
+                    value: _autoDownloadNetwork,
+                    onChanged: _setAutoDownloadNetwork,
                   ),
                 ),
-                Divider(height: 1),
-                Padding(padding: EdgeInsets.all(10.0)),
-                Container(
-                  height: 30.0,
-                  padding: EdgeInsets.symmetric(horizontal: 70),
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    s.settingStorage,
-                    style: context.textTheme.bodyLarge!.copyWith(
-                      color: context.accentColor,
-                    ),
-                  ),
-                ),
+                const Divider(height: 1),
+                _sectionHeader(context, s.settingStorage),
                 ListTile(
                   onTap: () => Navigator.push(
                     context,
                     MaterialPageRoute(builder: (context) => DownloadsManage()),
                   ),
-                  contentPadding: EdgeInsets.symmetric(horizontal: 70.0),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
+                  ),
                   title: Text(s.download),
                   subtitle: Text(s.settingsManageDownloadDes),
                 ),
                 ListTile(
-                  contentPadding: EdgeInsets.fromLTRB(70, 10, 20, 10),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
+                  ),
                   title: Text(s.settingsDownloadPosition),
                   subtitle: Text(
                     selectedDir,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  onTap: dirs == null
+                  onTap: dirs == null || dirs.isEmpty
                       ? null
-                      : () => generalSheet(
-                          context,
-                          title: s.settingsDownloadPosition,
-                          child: RadioGroup<int>(
-                            groupValue: _downloadPosition,
-                            onChanged: _setDownloadPosition,
-                            child: Column(
-                              children: [
-                                SizedBox(height: 10),
-                                for (var i = 0; i < dirs.length; i++)
-                                  ListTile(
-                                    title: Text(dirs[i]),
-                                    onTap: () => _setDownloadPosition(i),
-                                    trailing: Radio<int>(value: i),
+                      : () {
+                          var sheetSelection = _downloadPosition;
+                          generalSheet(
+                            context,
+                            title: s.settingsDownloadPosition,
+                            child: StatefulBuilder(
+                              builder: (sheetContext, setSheetState) {
+                                Future<void> handleSelect(int? index) async {
+                                  if (index == null) return;
+                                  setSheetState(() => sheetSelection = index);
+                                  await _setDownloadPosition(index);
+                                  if (sheetContext.mounted) {
+                                    Navigator.of(sheetContext).pop();
+                                  }
+                                }
+
+                                return RadioGroup<int>(
+                                  groupValue: sheetSelection,
+                                  onChanged: handleSelect,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: 4,
+                                      bottom: 16,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        for (var i = 0; i < dirs.length; i++)
+                                          ListTile(
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                  horizontal: 20,
+                                                ),
+                                            title: Text(
+                                              dirs[i],
+                                              style:
+                                                  context.textTheme.bodyMedium,
+                                            ),
+                                            onTap: () => handleSelect(i),
+                                            trailing: Radio<int>(value: i),
+                                          ),
+                                      ],
+                                    ),
                                   ),
-                                SizedBox(height: 30),
-                              ],
+                                );
+                              },
                             ),
-                          ),
-                        ),
+                          );
+                        },
                 ),
                 ListTile(
-                  contentPadding: EdgeInsets.only(left: 70.0, right: 20),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
+                  ),
                   title: Text(s.settingsAutoDelete),
                   subtitle: Text(s.settingsAutoDeleteDes),
-                  trailing: MyDropdownButton(
+                  trailing: MyDropdownButton<int>(
                     hint: _autoDeleteDays == -1
                         ? Text(s.daysCount(0))
                         : Text(s.daysCount(_autoDeleteDays)),
-                    underline: Center(),
+                    underline: const SizedBox.shrink(),
                     elevation: 1,
                     value: _autoDeleteDays,
-                    onChanged: (dynamic value) async {
-                      await _setAutoDeleteDays(value);
-                    },
-                    items: <int>[-1, 5, 10, 15, 30]
-                        .map<DropdownMenuItem<int>>((e) {
-                          return DropdownMenuItem<int>(
-                            value: e,
-                            child: e == -1
-                                ? Text(s.daysCount(0))
-                                : Text(s.daysCount(e)),
-                          );
-                        })
-                        .toList(),
+                    onChanged: (int value) => _setAutoDeleteDays(value),
+                    items: _autoDeleteOptions.map<DropdownMenuItem<int>>((e) {
+                      return DropdownMenuItem<int>(
+                        value: e,
+                        child: e == -1
+                            ? Text(s.daysCount(0))
+                            : Text(s.daysCount(e)),
+                      );
+                    }).toList(),
                   ),
                 ),
                 ListTile(
-                  onTap: () async {
-                    await _setDeleteAfterPlayed(!_deleteAfterPlayed);
-                  },
-                  contentPadding: EdgeInsets.only(left: 70.0, right: 25),
-                  title: Text('Delete download after played'),
-                  subtitle: Text('Delete after played'),
-                  trailing: Transform.scale(
-                    scale: 0.9,
-                    child: Switch(
-                      value: _deleteAfterPlayed,
-                      onChanged: (value) async {
-                        await _setDeleteAfterPlayed(value);
-                      },
-                    ),
+                  onTap: () => _setDeleteAfterPlayed(!_deleteAfterPlayed),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
+                  ),
+                  title: const Text('Delete download after played'),
+                  subtitle: const Text('Delete after played'),
+                  trailing: Switch(
+                    value: _deleteAfterPlayed,
+                    onChanged: _setDeleteAfterPlayed,
                   ),
                 ),
                 ValueListenableBuilder<double>(
                   valueListenable: _cacheValue,
-                  builder: (context, value, _) {
+                  builder: (context, rawValue, _) {
+                    final value = rawValue.clamp(100.0, 1000.0);
+                    final displayMb = value.round();
                     return Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         ListTile(
-                          contentPadding: EdgeInsets.only(
-                            left: 70.0,
-                            right: 25,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 4,
                           ),
                           title: Text(s.settingsAudioCache),
                           subtitle: Text(s.settingsAudioCacheDes),
                           trailing: Text.rich(
                             TextSpan(
-                              text: '${(value ~/ 100) * 100}',
+                              text: '$displayMb',
                               style: GoogleFonts.teko(
                                 textStyle: context.textTheme.titleLarge!
                                     .copyWith(color: context.accentColor),
                               ),
                               children: [
                                 TextSpan(
-                                  text: ' Mb',
+                                  text: ' MB',
                                   style: context.textTheme.titleSmall,
                                 ),
                               ],
@@ -297,33 +307,33 @@ class _StorageSettingState extends State<StorageSetting>
                           ),
                         ),
                         Padding(
-                          padding: EdgeInsets.only(
-                            left: 50.0,
-                            right: 20.0,
-                            bottom: 10.0,
-                          ),
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                           child: SliderTheme(
                             data: Theme.of(context).sliderTheme.copyWith(
                               showValueIndicator: ShowValueIndicator.onDrag,
-                              trackHeight: 2,
-                              thumbShape: RoundSliderThumbShape(
-                                enabledThumbRadius: 6,
+                              trackHeight: 3,
+                              thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 7,
                               ),
                             ),
                             child: Slider(
-                              label: '${value ~/ 100 * 100} Mb',
+                              label: '$displayMb MB',
                               activeColor: context.accentColor,
-                              inactiveColor: context.primaryColorDark,
+                              inactiveColor: context.surfaceContainerHighest,
                               value: value,
                               min: 100,
                               max: 1000,
                               divisions: 9,
+                              onChangeStart: (_) {
+                                _controller?.stop();
+                              },
                               onChanged: (val) {
-                                _cacheValue.value = val;
+                                _cacheValue.value = val.clamp(100.0, 1000.0);
                               },
                               onChangeEnd: (val) {
+                                final clamped = val.clamp(100.0, 1000.0);
                                 cacheStorage.saveInt(
-                                  (val * 1024 * 1024).toInt(),
+                                  (clamped * 1024 * 1024).round(),
                                 );
                               },
                             ),
@@ -333,7 +343,6 @@ class _StorageSettingState extends State<StorageSetting>
                     );
                   },
                 ),
-                Divider(height: 1),
               ],
             ),
           ),
@@ -343,22 +352,19 @@ class _StorageSettingState extends State<StorageSetting>
   }
 
   Future<int> _getCacheMaxValue() async {
-    var cache = await cacheStorage.getInt(
-      defaultValue: (200 * 1024 * 1024).toInt(),
-    );
+    var cache = await cacheStorage.getInt(defaultValue: 200 * 1024 * 1024);
     if (cache == 0) {
-      await cacheStorage.saveInt((200 * 1024 * 1024).toInt());
+      await cacheStorage.saveInt(200 * 1024 * 1024);
       cache = 200 * 1024 * 1024;
     }
     return cache ~/ (1024 * 1024);
   }
 
-  Future<bool> _getAutoDownloadNetwork() async {
-    return _autoDownloadNetworkStorage.getBool(defaultValue: false);
-  }
+  Future<bool> _getAutoDownloadNetwork() =>
+      _autoDownloadNetworkStorage.getBool(defaultValue: false);
 
   Future<int?> _getAutoDeleteDays() async {
-    var days = await _autoDeleteStorage.getInt();
+    final days = await _autoDeleteStorage.getInt();
     if (days == 0) {
       await _autoDeleteStorage.saveInt(30);
       return 30;
@@ -366,7 +372,7 @@ class _StorageSettingState extends State<StorageSetting>
     return days;
   }
 
-  Future<int?> _getDownloadPasition() async {
+  Future<int?> _getDownloadPosition() async {
     final indexFuture = _downloadPositionStorage.getInt();
     final dirsFuture = getExternalStorageDirectories();
     final index = await indexFuture;
@@ -377,9 +383,8 @@ class _StorageSettingState extends State<StorageSetting>
     return index;
   }
 
-  Future<bool> _getDelteAfterPlayed() async {
-    return _deleteAfterPlayedStorage.getBool(defaultValue: false);
-  }
+  Future<bool> _getDeleteAfterPlayed() =>
+      _deleteAfterPlayedStorage.getBool(defaultValue: false);
 
   Future<void> _setAutoDeleteDays(int days) async {
     await _autoDeleteStorage.saveInt(days);
@@ -388,7 +393,7 @@ class _StorageSettingState extends State<StorageSetting>
     }
   }
 
-  Future<void> _setAudtDownloadNetwork(bool boo) async {
+  Future<void> _setAutoDownloadNetwork(bool boo) async {
     await _autoDownloadNetworkStorage.saveBool(boo);
     if (mounted) {
       setState(() => _autoDownloadNetwork = boo);

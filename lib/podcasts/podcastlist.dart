@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -38,29 +37,39 @@ class _PodcastListState extends State<PodcastList> {
     return _dbHelper.getPodcastLocalAll();
   }
 
+  void _reloadPodcasts() {
+    if (mounted) {
+      setState(() {
+        _podcastsFuture = _getPodcastLocal();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = context.width;
+    final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: context.overlay,
       child: Scaffold(
         backgroundColor: context.background,
         appBar: AppBar(
           backgroundColor: context.background,
+          scrolledUnderElevation: 0,
           title: Text(context.s.podcast(2)),
-          leading: CustomBackButton(),
+          leading: const CustomBackButton(),
           actions: [
             Selector<SettingState, bool?>(
               selector: (_, setting) => setting.openAllPodcastDefalt,
               builder: (_, data, _) {
-                if (!data!) return Center();
+                if (!(data ?? false)) return const SizedBox.shrink();
                 return IconButton(
-                  splashRadius: 20,
-                  icon: Icon(Icons.all_out),
+                  tooltip: context.s.groups(2),
+                  icon: const Icon(Icons.all_out),
                   onPressed: () => Navigator.push(
                     context,
-                    ScaleRoute(page: PodcastManage()),
-                  ),
+                    ScaleRoute(page: const PodcastManage()),
+                  ).then((_) => _reloadPodcasts()),
                 );
               },
             ),
@@ -68,99 +77,142 @@ class _PodcastListState extends State<PodcastList> {
         ),
         body: SafeArea(
           top: false,
-          child: Container(
-            color: context.primaryColor,
+          bottom: false,
+          child: ColoredBox(
+            color: context.background,
             child: FutureBuilder<List<PodcastLocal>>(
               future: _podcastsFuture,
               builder: (context, snapshot) {
-                if (snapshot.hasData) {
-                  final cachePx = cacheDimension(context, width / 4);
-                  return CustomScrollView(
-                    slivers: <Widget>[
-                      SliverPadding(
-                        padding: const EdgeInsets.all(10.0),
-                        sliver: SliverGrid(
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                childAspectRatio: 0.8,
-                                crossAxisCount: 3,
-                              ),
-                          delegate: SliverChildBuilderDelegate((
-                            context,
-                            index,
-                          ) {
-                            return InkWell(
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    !snapshot.hasData) {
+                  return const Center(
+                    child: SizedBox(
+                      height: 24,
+                      width: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    ),
+                  );
+                }
+                final podcasts = snapshot.data ?? const <PodcastLocal>[];
+                if (podcasts.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.podcasts_rounded,
+                            size: 48,
+                            color: context.onSurfaceVariant.withValues(
+                              alpha: 0.45,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            context.s.noPodcastGroup,
+                            textAlign: TextAlign.center,
+                            style: context.textTheme.bodyMedium?.copyWith(
+                              color: context.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                return CustomScrollView(
+                  slivers: <Widget>[
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        12,
+                        12,
+                        12,
+                        16 + bottomPadding,
+                      ),
+                      sliver: SliverGrid(
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              childAspectRatio: 0.76,
+                              crossAxisCount: 3,
+                              crossAxisSpacing: 10,
+                              mainAxisSpacing: 10,
+                            ),
+                        delegate: SliverChildBuilderDelegate((context, index) {
+                          final podcast = podcasts[index];
+                          return Material(
+                            color: context.primaryColor,
+                            borderRadius: BorderRadius.circular(14),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
                               onTap: () {
                                 Navigator.push(
                                   context,
                                   SlideLeftRoute(
-                                    page: PodcastDetail(
-                                      podcastLocal: snapshot.data![index],
-                                    ),
+                                    page: PodcastDetail(podcastLocal: podcast),
                                   ),
-                                );
+                                ).then((_) => _reloadPodcasts());
                               },
-                              onLongPress: () async {
+                              onLongPress: () {
                                 generalSheet(
                                   context,
-                                  title: snapshot.data![index].title,
-                                  child: PodcastSetting(
-                                    podcastLocal: snapshot.data![index],
-                                  ),
-                                ).then((value) {
-                                  if (mounted) {
-                                    setState(() {
-                                      _podcastsFuture = _getPodcastLocal();
-                                    });
-                                  }
-                                });
+                                  title: podcast.title,
+                                  child: PodcastSetting(podcastLocal: podcast),
+                                ).then((_) => _reloadPodcasts());
                               },
-                              child: Align(
-                                alignment: Alignment.center,
+                              child: Padding(
+                                padding: const EdgeInsets.all(8.0),
                                 child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.start,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: <Widget>[
-                                    SizedBox(height: 10.0),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(
-                                        width / 8,
-                                      ),
-                                      child: SizedBox(
-                                        height: width / 4,
-                                        width: width / 4,
-                                        child: Image.file(
-                                          File(
-                                            "${snapshot.data![index].imagePath}",
+                                    AspectRatio(
+                                      aspectRatio: 1,
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: Image(
+                                          image: resizedPodcastAvatar(
+                                            podcast,
+                                            width / 3,
+                                            context,
                                           ),
-                                          cacheWidth: cachePx,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) => ColoredBox(
+                                            color: context.surfaceContainerHigh,
+                                            child: Icon(
+                                              Icons.podcasts_rounded,
+                                              size: 32,
+                                              color: context.onSurfaceVariant,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                    Padding(
-                                      padding: const EdgeInsets.all(4.0),
+                                    const SizedBox(height: 8),
+                                    Expanded(
                                       child: Text(
-                                        snapshot.data![index].title!,
+                                        podcast.title ?? '',
                                         textAlign: TextAlign.center,
-                                        style: context.textTheme.bodyLarge,
+                                        style: context.textTheme.labelMedium
+                                            ?.copyWith(
+                                              fontSize: 12.5,
+                                              height: 1.25,
+                                              color: context.onSurface,
+                                            ),
                                         maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                            );
-                          }, childCount: snapshot.data!.length),
-                        ),
+                            ),
+                          );
+                        }, childCount: podcasts.length),
                       ),
-                    ],
-                  );
-                }
-                return Center(
-                  child: SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(),
-                  ),
+                    ),
+                  ],
                 );
               },
             ),

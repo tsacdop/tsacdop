@@ -1,27 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
-import 'package:tsacdop/local_storage/sqflite_localpodcast.dart';
-import 'package:tsacdop/type/play_histroy.dart';
-import 'package:tuple/tuple.dart';
 import 'package:provider/provider.dart';
 import 'package:tsacdop/episodes/episode_download.dart';
+import 'package:tsacdop/local_storage/sqflite_localpodcast.dart';
 import 'package:tsacdop/state/audio_state.dart';
 import 'package:tsacdop/type/episodebrief.dart';
+import 'package:tsacdop/type/play_histroy.dart';
 import 'package:tsacdop/util/extension_helper.dart';
 import 'package:tsacdop/widgets/custom_widget.dart';
 import 'package:tsacdop/widgets/image_cache_helper.dart';
+import 'package:tuple/tuple.dart';
 
 class MenuBar extends StatefulWidget {
   final EpisodeBrief? episodeItem;
   final String? heroTag;
   final bool? hide;
-  const MenuBar({this.episodeItem, this.heroTag, this.hide, super.key});
+  final double bottomPadding;
+  const MenuBar({
+    this.episodeItem,
+    this.heroTag,
+    this.hide,
+    this.bottomPadding = 0.0,
+    super.key,
+  });
   @override
   MenuBarState createState() => MenuBarState();
 }
 
 class MenuBarState extends State<MenuBar> {
   final _dbHelper = DBHelper();
+  final GlobalKey _heartKey = GlobalKey();
+  OverlayEntry? _heartOverlay;
   late Future<bool> _likedFuture;
   late Future<int> _listenedFuture;
 
@@ -43,201 +52,239 @@ class MenuBarState extends State<MenuBar> {
   }
 
   @override
+  void dispose() {
+    _removeHeartOverlay();
+    super.dispose();
+  }
+
+  void _removeHeartOverlay() {
+    _heartOverlay?.remove();
+    _heartOverlay = null;
+  }
+
+  Future<void> _showHeartAnimation() async {
+    _removeHeartOverlay();
+    if (!mounted) return;
+    final entry = _createOverlayEntry();
+    _heartOverlay = entry;
+    Overlay.of(context).insert(entry);
+    await Future.delayed(const Duration(milliseconds: 1600));
+    if (_heartOverlay == entry) {
+      _removeHeartOverlay();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final audio = Provider.of<AudioPlayerNotifier>(context, listen: false);
     final s = context.s;
-    return Container(
-      height: 50.0,
-      decoration: BoxDecoration(color: widget.episodeItem!.cardColor(context)),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Hero(
-                    tag: widget.episodeItem!.enclosureUrl + widget.heroTag!,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 10.0),
-                      child: SizedBox(
-                        height: 30.0,
-                        width: 30.0,
-                        child: widget.hide!
-                            ? Center()
-                            : CircleAvatar(
-                                radius: 15,
-                                backgroundImage: resizedEpisodeAvatar(
-                                  widget.episodeItem!,
-                                  30,
-                                  context,
-                                ),
+    final episode = widget.episodeItem!;
+    final hideAvatar = widget.hide ?? false;
+
+    return Material(
+      color: episode.cardColor(context),
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: context.outlineVariant.withValues(alpha: 0.4),
+              width: 1,
+            ),
+          ),
+        ),
+        padding: EdgeInsets.only(bottom: widget.bottomPadding),
+        child: SizedBox(
+          height: 56.0,
+          child: Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (hideAvatar)
+                        const SizedBox(width: 8)
+                      else
+                        Hero(
+                          tag: episode.enclosureUrl + (widget.heroTag ?? ''),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 14, right: 6),
+                            child: CircleAvatar(
+                              radius: 16,
+                              backgroundImage: resizedEpisodeAvatar(
+                                episode,
+                                32,
+                                context,
                               ),
+                            ),
+                          ),
+                        ),
+                      FutureBuilder<bool>(
+                        future: _likedFuture,
+                        initialData: false,
+                        builder: (context, snapshot) {
+                          final isLiked = snapshot.data ?? false;
+                          return _buttonOnMenu(
+                            key: _heartKey,
+                            tooltip: isLiked ? s.liked : s.like,
+                            child: Icon(
+                              isLiked
+                                  ? Icons.favorite_rounded
+                                  : Icons.favorite_border_rounded,
+                              size: 22,
+                              color: isLiked
+                                  ? context.error
+                                  : context.onSurfaceVariant,
+                            ),
+                            onTap: () async {
+                              if (isLiked) {
+                                await _setUnliked(episode.enclosureUrl);
+                              } else {
+                                await _saveLiked(episode.enclosureUrl);
+                                _showHeartAnimation();
+                              }
+                            },
+                          );
+                        },
                       ),
-                    ),
-                  ),
-                  FutureBuilder<bool>(
-                    future: _likedFuture,
-                    initialData: false,
-                    builder: (context, snapshot) {
-                      return (!snapshot.data!)
-                          ? _buttonOnMenu(
-                              child: Icon(
-                                Icons.favorite_border,
-                                color: Colors.grey[700],
-                              ),
-                              onTap: () async {
-                                await _saveLiked(
-                                  widget.episodeItem!.enclosureUrl,
-                                );
-                                OverlayEntry overlayEntry;
-                                overlayEntry = _createOverlayEntry();
-                                Overlay.of(context).insert(overlayEntry);
-                                await Future.delayed(Duration(seconds: 2));
-                                overlayEntry.remove();
-                              },
-                            )
-                          : _buttonOnMenu(
-                              child: Icon(Icons.favorite, color: Colors.red),
-                              onTap: () =>
-                                  _setUnliked(widget.episodeItem!.enclosureUrl),
-                            );
-                    },
-                  ),
-                  DownloadButton(episode: widget.episodeItem),
-                  Selector<AudioPlayerNotifier, bool>(
-                    selector: (_, audio) =>
-                        audio.playlists.isNotEmpty &&
-                        audio.queue.episodes.contains(widget.episodeItem),
-                    builder: (_, inPlaylist, _) {
-                      return inPlaylist
-                          ? _buttonOnMenu(
-                              child: Icon(
-                                Icons.playlist_add_check,
-                                color: context.accentColor,
-                              ),
-                              onTap: () {
-                                audio.delFromPlaylist(widget.episodeItem!);
+                      DownloadButton(episode: episode),
+                      Selector<AudioPlayerNotifier, bool>(
+                        selector: (_, audio) =>
+                            audio.playlists.isNotEmpty &&
+                            audio.queue.episodes.contains(episode),
+                        builder: (_, inPlaylist, _) {
+                          return _buttonOnMenu(
+                            tooltip: s.playNext,
+                            child: Icon(
+                              inPlaylist
+                                  ? Icons.playlist_add_check_rounded
+                                  : Icons.playlist_add_rounded,
+                              size: 22,
+                              color: inPlaylist
+                                  ? context.accentColor
+                                  : context.onSurfaceVariant,
+                            ),
+                            onTap: () {
+                              if (inPlaylist) {
+                                audio.delFromPlaylist(episode);
                                 Fluttertoast.showToast(
                                   msg: s.toastRemovePlaylist,
                                   gravity: ToastGravity.BOTTOM,
                                 );
-                              },
-                            )
-                          : _buttonOnMenu(
-                              child: Icon(
-                                Icons.playlist_add,
-                                color: Colors.grey[700],
-                              ),
-                              onTap: () {
-                                audio.addToPlaylist(widget.episodeItem!);
+                              } else {
+                                audio.addToPlaylist(episode);
                                 Fluttertoast.showToast(
                                   msg: s.toastAddPlaylist,
                                   gravity: ToastGravity.BOTTOM,
                                 );
-                              },
-                            );
-                    },
-                  ),
-                  FutureBuilder<int>(
-                    future: _listenedFuture,
-                    initialData: 0,
-                    builder: (context, snapshot) {
-                      return snapshot.data == 0
-                          ? _buttonOnMenu(
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
+                              }
+                            },
+                          );
+                        },
+                      ),
+                      FutureBuilder<int>(
+                        future: _listenedFuture,
+                        initialData: 0,
+                        builder: (context, snapshot) {
+                          final isListened = (snapshot.data ?? 0) != 0;
+                          return _buttonOnMenu(
+                            tooltip: isListened
+                                ? s.markNotListened
+                                : s.markListened,
+                            child: Center(
+                              child: SizedBox(
+                                width: 22,
+                                height: 20,
                                 child: CustomPaint(
-                                  size: Size(25, 20),
                                   painter: ListenedAllPainter(
-                                    Colors.grey[700],
+                                    isListened
+                                        ? context.accentColor
+                                        : context.onSurfaceVariant,
                                     stroke: 2.0,
                                   ),
                                 ),
                               ),
-                              onTap: () {
-                                _markListened(widget.episodeItem!);
-                                Fluttertoast.showToast(
-                                  msg: s.markListened,
-                                  gravity: ToastGravity.BOTTOM,
-                                );
-                              },
-                            )
-                          : _buttonOnMenu(
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(vertical: 12),
-                                child: CustomPaint(
-                                  size: Size(25, 20),
-                                  painter: ListenedAllPainter(
-                                    context.accentColor,
-                                    stroke: 2.0,
-                                  ),
-                                ),
-                              ),
-                              onTap: () {
-                                _markNotListened(
-                                  widget.episodeItem!.enclosureUrl,
-                                );
+                            ),
+                            onTap: () {
+                              if (isListened) {
+                                _markNotListened(episode.enclosureUrl);
                                 Fluttertoast.showToast(
                                   msg: s.markNotListened,
                                   gravity: ToastGravity.BOTTOM,
                                 );
-                              },
-                            );
-                    },
+                              } else {
+                                _markListened(episode);
+                                Fluttertoast.showToast(
+                                  msg: s.markListened,
+                                  gravity: ToastGravity.BOTTOM,
+                                );
+                              }
+                            },
+                          );
+                        },
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-          Selector<AudioPlayerNotifier, Tuple2<EpisodeBrief?, bool>>(
-            selector: (_, audio) => Tuple2(audio.episode, audio.playerRunning),
-            builder: (_, data, _) {
-              return (widget.episodeItem == data.item1 && data.item2)
-                  ? Padding(
-                      padding: EdgeInsets.only(right: 30),
+              Selector<AudioPlayerNotifier, Tuple2<EpisodeBrief?, bool>>(
+                selector: (_, audio) =>
+                    Tuple2(audio.episode, audio.playerRunning),
+                builder: (_, data, _) {
+                  if (episode == data.item1 && data.item2) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 24, left: 12),
                       child: SizedBox(
                         width: 20,
-                        height: 15,
+                        height: 16,
                         child: WaveLoader(color: context.accentColor),
                       ),
-                    )
-                  : Material(
+                    );
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Material(
                       color: Colors.transparent,
                       child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
                         onTap: () {
-                          audio.episodeLoad(widget.episodeItem);
+                          audio.episodeLoad(episode);
                         },
-                        child: Container(
-                          alignment: Alignment.center,
-                          height: 50.0,
-                          padding: EdgeInsets.symmetric(horizontal: 20.0),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
                           child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               Text(
                                 s.play.toUpperCase(),
                                 style: TextStyle(
                                   color: context.accentColor,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.4,
                                 ),
                               ),
+                              const SizedBox(width: 2),
                               Icon(
-                                Icons.play_arrow,
+                                Icons.play_arrow_rounded,
+                                size: 22,
                                 color: context.accentColor,
                               ),
                             ],
                           ),
                         ),
                       ),
-                    );
-            },
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -287,32 +334,40 @@ class MenuBarState extends State<MenuBar> {
     return _dbHelper.isLiked(episode.enclosureUrl);
   }
 
-  Widget _buttonOnMenu({Widget? child, VoidCallback? onTap}) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onTap,
-      child: SizedBox(
-        height: 50,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 15.0),
-          child: child,
-        ),
+  Widget _buttonOnMenu({
+    Key? key,
+    required Widget child,
+    required String tooltip,
+    VoidCallback? onTap,
+  }) => Tooltip(
+    key: key,
+    message: tooltip,
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: SizedBox(width: 48, height: 48, child: Center(child: child)),
       ),
     ),
   );
 
   OverlayEntry _createOverlayEntry() {
-    RenderBox renderBox = context.findRenderObject() as RenderBox;
-    var offset = renderBox.localToGlobal(Offset.zero);
+    final heartBox =
+        _heartKey.currentContext?.findRenderObject() as RenderBox? ??
+        context.findRenderObject() as RenderBox?;
+    final offset = heartBox?.localToGlobal(Offset.zero) ?? Offset.zero;
+    final buttonWidth = heartBox?.size.width ?? 48.0;
     return OverlayEntry(
-      builder: (constext) => Positioned(
-        left: offset.dx + 50,
-        top: offset.dy - 60,
-        child: SizedBox(
-          width: 70,
-          height: 100,
-          //color: Colors.grey[200],
-          child: HeartOpen(width: 50, height: 80),
+      builder: (context) => Positioned(
+        left: offset.dx + (buttonWidth - 70) / 2,
+        top: offset.dy - 76,
+        child: const IgnorePointer(
+          child: SizedBox(
+            width: 70,
+            height: 100,
+            child: HeartOpen(width: 50, height: 80),
+          ),
         ),
       ),
     );

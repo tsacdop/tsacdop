@@ -101,144 +101,298 @@ class SettingState extends ChangeNotifier {
   static final RegExp _rgbHexPattern = RegExp(r'^[0-9a-fA-F]{6}$');
   static final RegExp _argbHexPattern = RegExp(r'^[0-9a-fA-F]{8}$');
 
-  static const TextTheme _lightTextTheme = TextTheme(
-    headlineSmall: TextStyle(
-      fontSize: 20.0,
-      color: Colors.black,
-      fontWeight: FontWeight.normal,
-    ),
-    bodyLarge: TextStyle(
-      fontSize: 17.0,
-      color: Colors.black,
-      fontWeight: FontWeight.normal,
-    ),
-    bodyMedium: TextStyle(
-      fontSize: 15.0,
-      color: Colors.black,
-      fontWeight: FontWeight.normal,
-    ),
-    bodySmall: TextStyle(
-      fontSize: 14.0,
-      color: Colors.black,
-      fontWeight: FontWeight.normal,
-    ),
-    labelLarge: TextStyle(
-      fontSize: 16.0,
-      color: Colors.black,
-      fontWeight: FontWeight.normal,
-    ),
-    labelMedium: TextStyle(
-      fontSize: 14.0,
-      color: Colors.black,
-      fontWeight: FontWeight.normal,
-    ),
-    labelSmall: TextStyle(
-      fontSize: 12.0,
-      color: Colors.black,
-      fontWeight: FontWeight.normal,
-    ),
-    titleLarge: TextStyle(
-      fontSize: 16.0,
-      color: Colors.black,
-      fontWeight: FontWeight.normal,
-    ),
-    titleMedium: TextStyle(
-      fontSize: 14.0,
-      color: Colors.black,
-      fontWeight: FontWeight.normal,
-    ),
-    titleSmall: TextStyle(
-      fontSize: 12.0,
-      color: Colors.black,
-      fontWeight: FontWeight.normal,
-    ),
-  );
+  static TextTheme _buildTextTheme(ColorScheme scheme) {
+    final primary = scheme.onSurface;
+    final secondary = scheme.onSurfaceVariant;
+    return TextTheme(
+      headlineSmall: TextStyle(
+        fontSize: 20.0,
+        color: primary,
+        fontWeight: FontWeight.w600,
+        height: 1.3,
+        letterSpacing: -0.2,
+      ),
+      titleLarge: TextStyle(
+        fontSize: 18.0,
+        color: primary,
+        fontWeight: FontWeight.w600,
+        height: 1.3,
+      ),
+      titleMedium: TextStyle(
+        fontSize: 15.5,
+        color: primary,
+        fontWeight: FontWeight.w600,
+        height: 1.35,
+      ),
+      titleSmall: TextStyle(
+        fontSize: 13.5,
+        color: primary,
+        fontWeight: FontWeight.w600,
+        height: 1.3,
+      ),
+      bodyLarge: TextStyle(
+        fontSize: 15.5,
+        color: primary,
+        fontWeight: FontWeight.w400,
+        height: 1.4,
+      ),
+      bodyMedium: TextStyle(
+        fontSize: 14.0,
+        color: primary,
+        fontWeight: FontWeight.w400,
+        height: 1.4,
+      ),
+      bodySmall: TextStyle(
+        fontSize: 12.5,
+        color: secondary,
+        fontWeight: FontWeight.w400,
+        height: 1.35,
+      ),
+      labelLarge: TextStyle(
+        fontSize: 14.5,
+        color: primary,
+        fontWeight: FontWeight.w500,
+        height: 1.3,
+      ),
+      labelMedium: TextStyle(
+        fontSize: 12.5,
+        color: secondary,
+        fontWeight: FontWeight.w500,
+        height: 1.3,
+      ),
+      labelSmall: TextStyle(
+        fontSize: 11.0,
+        color: secondary,
+        fontWeight: FontWeight.w500,
+        height: 1.25,
+      ),
+    );
+  }
 
-  static const TextTheme _darkTextTheme = TextTheme(
-    headlineSmall: TextStyle(
-      fontSize: 20.0,
-      color: Colors.white,
-      fontWeight: FontWeight.normal,
-    ),
-    bodyLarge: TextStyle(
-      fontSize: 17.0,
-      color: Colors.white,
-      fontWeight: FontWeight.normal,
-    ),
-    bodyMedium: TextStyle(
-      fontSize: 15.0,
-      color: Colors.white,
-      fontWeight: FontWeight.normal,
-    ),
-    labelLarge: TextStyle(
-      fontSize: 16.0,
-      color: Colors.white,
-      fontWeight: FontWeight.normal,
-    ),
-    labelMedium: TextStyle(
-      fontSize: 14.0,
-      color: Colors.white,
-      fontWeight: FontWeight.normal,
-    ),
-    labelSmall: TextStyle(
-      fontSize: 12.0,
-      color: Colors.white,
-      fontWeight: FontWeight.normal,
-    ),
-    titleLarge: TextStyle(
-      fontSize: 16.0,
-      color: Colors.white,
-      fontWeight: FontWeight.normal,
-    ),
-    titleMedium: TextStyle(
-      fontSize: 14.0,
-      color: Colors.white,
-      fontWeight: FontWeight.normal,
-    ),
-    titleSmall: TextStyle(
-      fontSize: 12.0,
-      color: Colors.white,
-      fontWeight: FontWeight.normal,
-    ),
-  );
+  static ColorScheme _applySurfaceRoles(
+    ColorScheme scheme, {
+    required bool isRealDark,
+  }) {
+    if (scheme.brightness == Brightness.light) {
+      return scheme.copyWith(
+        surface: const Color(0xFFF6F7F9),
+        surfaceContainerLowest: Colors.white,
+        surfaceContainerLow: const Color(0xFFF0F2F5),
+        surfaceContainer: const Color(0xFFEAEDF2),
+        surfaceContainerHigh: const Color(0xFFE3E7EE),
+        surfaceContainerHighest: const Color(0xFFDADFE8),
+        onSurface: const Color(0xFF1A1C1E),
+        onSurfaceVariant: const Color(0xFF5F6368),
+        outlineVariant: const Color(0xFFDCE0E6),
+      );
+    }
+    if (isRealDark) {
+      return scheme.copyWith(
+        surface: Colors.black,
+        surfaceContainerLowest: Colors.black,
+        surfaceContainerLow: const Color(0xFF101114),
+        surfaceContainer: const Color(0xFF16181C),
+        surfaceContainerHigh: const Color(0xFF1E2126),
+        surfaceContainerHighest: const Color(0xFF282C33),
+        onSurface: const Color(0xFFE8EAED),
+        onSurfaceVariant: const Color(0xFF9AA0A6),
+        outlineVariant: const Color(0xFF2A2E35),
+      );
+    }
+    return scheme.copyWith(
+      surface: const Color(0xFF121316),
+      surfaceContainerLowest: const Color(0xFF0D0E10),
+      surfaceContainerLow: const Color(0xFF191B1F),
+      surfaceContainer: const Color(0xFF202328),
+      surfaceContainerHigh: const Color(0xFF282C33),
+      surfaceContainerHighest: const Color(0xFF323740),
+      onSurface: const Color(0xFFE8EAED),
+      onSurfaceVariant: const Color(0xFF9AA0A6),
+      outlineVariant: const Color(0xFF2F333B),
+    );
+  }
 
-  static final AppBarTheme _lightAppBarTheme = AppBarTheme(
-    backgroundColor: Colors.grey[100],
-    elevation: 0,
-    titleTextStyle: const TextStyle(color: Colors.black),
-    scrolledUnderElevation: 1,
-    iconTheme: const IconThemeData(color: Colors.black),
-    systemOverlayStyle: SystemUiOverlayStyle.dark,
-  );
+  static ThemeData buildThemeFromScheme(
+    ColorScheme rawScheme, {
+    required bool isRealDark,
+    bool preserveDynamicSurfaces = false,
+  }) {
+    final scheme = preserveDynamicSurfaces
+        ? (isRealDark && rawScheme.brightness == Brightness.dark
+              ? rawScheme.copyWith(
+                  surface: Colors.black,
+                  surfaceContainerLowest: Colors.black,
+                  surfaceContainerLow: const Color(0xFF101114),
+                  surfaceContainer: const Color(0xFF16181C),
+                  surfaceContainerHigh: const Color(0xFF1E2126),
+                  surfaceContainerHighest: const Color(0xFF282C33),
+                )
+              : rawScheme)
+        : _applySurfaceRoles(rawScheme, isRealDark: isRealDark);
+    final isDark = scheme.brightness == Brightness.dark;
+    final textTheme = _buildTextTheme(scheme);
+    final overlayStyle = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: scheme.brightness,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarIconBrightness: isDark
+          ? Brightness.light
+          : Brightness.dark,
+      systemNavigationBarContrastEnforced: false,
+    );
 
-  static final AppBarTheme _darkAppBarTheme = AppBarTheme(
-    backgroundColor: Colors.grey[900],
-    elevation: 0,
-    scrolledUnderElevation: 0,
-    systemOverlayStyle: SystemUiOverlayStyle.light,
-  );
-
-  static final TabBarThemeData _lightTabBarTheme = TabBarThemeData(
-    labelColor: Colors.black,
-    unselectedLabelColor: Colors.grey[400],
-  );
-
-  static const DialogThemeData _lightDialogTheme = DialogThemeData(
-    backgroundColor: Colors.white,
-  );
-
-  static const ButtonThemeData _darkButtonTheme = ButtonThemeData(height: 32);
-
-  static WidgetStateProperty<Color?> _selectedAccentColor(Color? accent) =>
-      WidgetStateProperty.resolveWith<Color?>((Set<WidgetState> states) {
-        if (states.contains(WidgetState.disabled)) {
+    final base = isDark ? ThemeData.dark() : ThemeData.light();
+    return base.copyWith(
+      brightness: scheme.brightness,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: scheme.surface,
+      primaryColor: isDark
+          ? (isRealDark ? Colors.black : scheme.surfaceContainerLow)
+          : scheme.surface,
+      primaryColorLight: scheme.surfaceContainerLowest,
+      primaryColorDark: scheme.surfaceContainerHighest,
+      textTheme: textTheme,
+      iconTheme: IconThemeData(color: scheme.onSurface),
+      appBarTheme: AppBarTheme(
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleTextStyle: textTheme.titleLarge?.copyWith(color: scheme.onSurface),
+        iconTheme: IconThemeData(color: scheme.onSurface),
+        actionsIconTheme: IconThemeData(color: scheme.onSurface),
+        systemOverlayStyle: overlayStyle,
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: scheme.onSurface,
+        unselectedLabelColor: scheme.onSurfaceVariant,
+        indicatorColor: scheme.primary,
+        dividerColor: Colors.transparent,
+        labelStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+        unselectedLabelStyle: textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: scheme.primary,
+        selectionHandleColor: scheme.primary,
+        selectionColor: scheme.primary.withValues(alpha: 0.25),
+      ),
+      buttonTheme: ButtonThemeData(
+        height: 36,
+        hoverColor: scheme.primary.withValues(alpha: 0.12),
+        splashColor: scheme.primary.withValues(alpha: 0.16),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.disabled)) return null;
+          if (states.contains(WidgetState.selected)) return scheme.primary;
           return null;
-        }
-        if (states.contains(WidgetState.selected)) {
-          return accent;
-        }
-        return null;
-      });
+        }),
+        checkColor: WidgetStatePropertyAll(scheme.onPrimary),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.disabled)) return null;
+          if (states.contains(WidgetState.selected)) return scheme.primary;
+          return scheme.onSurfaceVariant;
+        }),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return scheme.onSurface.withValues(alpha: 0.38);
+          }
+          if (states.contains(WidgetState.selected)) return scheme.onPrimary;
+          return scheme.outline;
+        }),
+        trackColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return scheme.surfaceContainerHighest.withValues(alpha: 0.5);
+          }
+          if (states.contains(WidgetState.selected)) return scheme.primary;
+          return scheme.surfaceContainerHighest;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.selected)) return Colors.transparent;
+          return scheme.outlineVariant;
+        }),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: scheme.surfaceContainerHigh,
+        surfaceTintColor: Colors.transparent,
+        elevation: 6,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        titleTextStyle: textTheme.titleLarge,
+        contentTextStyle: textTheme.bodyMedium,
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: scheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        clipBehavior: Clip.antiAlias,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: scheme.surfaceContainerHigh,
+        surfaceTintColor: Colors.transparent,
+        elevation: 4,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      dividerTheme: DividerThemeData(
+        color: scheme.outlineVariant.withValues(alpha: 0.65),
+        thickness: 1,
+        space: 1,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: scheme.inverseSurface,
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
+          color: scheme.onInverseSurface,
+        ),
+        actionTextColor: scheme.inversePrimary,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      timePickerTheme: TimePickerThemeData(
+        backgroundColor: scheme.surfaceContainerHigh,
+        dialBackgroundColor: scheme.surfaceContainerHighest,
+        dialHandColor: scheme.primary,
+        dialTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return scheme.onPrimary;
+          return scheme.onSurface;
+        }),
+        hourMinuteColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return scheme.primaryContainer;
+          }
+          return scheme.surfaceContainerHighest;
+        }),
+        hourMinuteTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return scheme.onPrimaryContainer;
+          }
+          return scheme.onSurface;
+        }),
+        dayPeriodColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return scheme.primaryContainer;
+          }
+          return Colors.transparent;
+        }),
+        dayPeriodTextColor: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return scheme.onPrimaryContainer;
+          }
+          return scheme.onSurfaceVariant;
+        }),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+    );
+  }
 
   Future<void>? _secondaryInit;
   ThemeData? _cachedLightTheme;
@@ -297,44 +451,38 @@ class SettingState extends ChangeNotifier {
   /// Load locale.
   Locale? get locale => _locale;
 
+  Future<void> setLocale(Locale? locale) async {
+    _locale = locale;
+    if (locale == null) {
+      await _localeStorage.saveStringList([]);
+      await findSystemLocale();
+      final parts = Intl.systemLocale.split('_');
+      final systemLocale = parts.length >= 2 && parts[1] == 'Hans'
+          ? const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans')
+          : Locale(parts.isNotEmpty ? parts.first : 'en');
+      await S.load(systemLocale);
+    } else {
+      await _localeStorage.saveStringList([
+        locale.languageCode,
+        locale.scriptCode ?? locale.countryCode ?? '',
+      ]);
+      await S.load(locale);
+    }
+    notifyListeners();
+  }
+
   /// Set thememode. default auto.
   ThemeMode? _theme;
   ThemeMode? get theme => _theme;
 
   ThemeData get lightTheme {
-    final accent = _accentSetColor;
+    final accent = _accentSetColor ?? Colors.teal[500]!;
     if (_cachedLightTheme != null && _cachedLightAccent == accent) {
       return _cachedLightTheme!;
     }
-    final selectedAccent = _selectedAccentColor(accent);
-    final built = ThemeData.light().copyWith(
-      brightness: Brightness.light,
-      primaryColor: Colors.grey[100],
-      primaryColorLight: Colors.white,
-      primaryColorDark: Colors.grey[300],
-      appBarTheme: _lightAppBarTheme,
-      textTheme: _lightTextTheme,
-      tabBarTheme: _lightTabBarTheme,
-      textSelectionTheme: TextSelectionThemeData(
-        cursorColor: accent,
-        selectionHandleColor: accent,
-      ),
-      buttonTheme: ButtonThemeData(
-        height: 32,
-        hoverColor: accent!.withAlpha(70),
-        splashColor: accent.withAlpha(70),
-      ),
-      checkboxTheme: CheckboxThemeData(fillColor: selectedAccent),
-      radioTheme: RadioThemeData(fillColor: selectedAccent),
-      switchTheme: SwitchThemeData(
-        thumbColor: selectedAccent,
-        trackColor: selectedAccent,
-      ),
-      colorScheme: _colors(
-        Brightness.light,
-        accent,
-      ).copyWith(surface: Colors.grey[100]),
-      dialogTheme: _lightDialogTheme,
+    final built = buildThemeFromScheme(
+      _colors(Brightness.light, accent),
+      isRealDark: false,
     );
     _cachedLightAccent = accent;
     _cachedLightTheme = built;
@@ -342,31 +490,19 @@ class SettingState extends ChangeNotifier {
   }
 
   ThemeData get darkTheme {
-    final accent = _accentSetColor;
-    final realDark = _realDark;
+    final accent = _accentSetColor ?? Colors.teal[500]!;
+    final isRealDark = _realDark ?? false;
     if (_cachedDarkTheme != null &&
         _cachedDarkAccent == accent &&
-        _cachedRealDark == realDark) {
+        _cachedRealDark == isRealDark) {
       return _cachedDarkTheme!;
     }
-    final isRealDark = realDark!;
-    final built = ThemeData.dark().copyWith(
-      colorScheme: _colors(Brightness.dark, accent!),
-      brightness: Brightness.dark,
-      primaryColorDark: Colors.grey[800],
-      textTheme: _darkTextTheme,
-      primaryColor: isRealDark ? Colors.black : const Color(0XFF1B1B1B),
-      popupMenuTheme: PopupMenuThemeData(
-        color: isRealDark ? Colors.grey[900] : null,
-      ),
-      appBarTheme: _darkAppBarTheme,
-      buttonTheme: _darkButtonTheme,
-      dialogTheme: DialogThemeData(
-        backgroundColor: isRealDark ? Colors.grey[900] : null,
-      ),
+    final built = buildThemeFromScheme(
+      _colors(Brightness.dark, accent),
+      isRealDark: isRealDark,
     );
     _cachedDarkAccent = accent;
-    _cachedRealDark = realDark;
+    _cachedRealDark = isRealDark;
     _cachedDarkTheme = built;
     return built;
   }

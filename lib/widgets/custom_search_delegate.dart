@@ -30,8 +30,10 @@ abstract class SearchDelegate<T> {
   ThemeData appBarTheme(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     return theme.copyWith(
-      primaryColor: Colors.white,
-      primaryIconTheme: theme.primaryIconTheme.copyWith(color: Colors.grey),
+      primaryColor: theme.colorScheme.surface,
+      primaryIconTheme: theme.primaryIconTheme.copyWith(
+        color: theme.colorScheme.onSurface,
+      ),
       primaryTextTheme: theme.textTheme,
     );
   }
@@ -117,7 +119,7 @@ class _SearchPageRoute<T> extends PageRoute<T> {
   Duration get transitionDuration => const Duration(milliseconds: 300);
 
   @override
-  bool get maintainState => false;
+  bool get maintainState => true;
 
   @override
   Widget buildTransitions(
@@ -183,12 +185,13 @@ class _SearchPageState<T> extends State<_SearchPage<T>> {
 
   @override
   void dispose() {
-    super.dispose();
+    focusNode.removeListener(_onFocusChanged);
     widget.delegate!._queryTextController.removeListener(_onQueryChanged);
     widget.animation!.removeStatusListener(_onAnimationStatusChanged);
     widget.delegate!._currentBodyNotifier.removeListener(_onSearchBodyChanged);
     widget.delegate!._focusNode = null;
     focusNode.dispose();
+    super.dispose();
   }
 
   void _onAnimationStatusChanged(AnimationStatus status) {
@@ -280,16 +283,30 @@ class _SearchPageState<T> extends State<_SearchPage<T>> {
       label: routeName,
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: theme.primaryColor,
+          backgroundColor: theme.colorScheme.surface,
+          surfaceTintColor: Colors.transparent,
           iconTheme: theme.iconTheme.copyWith(
-            color: theme.textTheme.bodyLarge?.color,
+            color: theme.colorScheme.onSurface,
           ),
           leading: widget.delegate!.buildLeading(context),
-          elevation: 1,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Divider(
+              height: 1,
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+          ),
           title: TextField(
             controller: widget.delegate!._queryTextController,
             focusNode: focusNode,
-            style: theme.textTheme.titleLarge,
+            style:
+                (searchFieldStyle ?? theme.textTheme.titleLarge)?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                  fontWeight: FontWeight.w500,
+                ) ??
+                theme.textTheme.titleLarge,
             textInputAction: widget.delegate!.textInputAction,
             keyboardType: widget.delegate!.keyboardType,
             onSubmitted: (String _) {
@@ -298,7 +315,11 @@ class _SearchPageState<T> extends State<_SearchPage<T>> {
             decoration: InputDecoration(
               border: InputBorder.none,
               hintText: searchFieldLabel,
-              hintStyle: searchFieldStyle,
+              hintStyle:
+                  (searchFieldStyle ?? theme.textTheme.titleLarge)?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w400,
+                  ),
             ),
           ),
           actions: widget.delegate!.buildActions(context),

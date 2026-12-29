@@ -1,113 +1,134 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
-import 'package:intl/intl_standalone.dart';
+import 'package:provider/provider.dart';
 
-import '../generated/l10n.dart';
 import '../local_storage/key_value_storage.dart';
+import '../state/setting_state.dart';
 import '../util/extension_helper.dart';
+
+class _LanguageOption {
+  final String key;
+  final String label;
+  final Locale locale;
+
+  const _LanguageOption({
+    required this.key,
+    required this.label,
+    required this.locale,
+  });
+}
+
+const List<_LanguageOption> _languages = [
+  _LanguageOption(key: 'en', label: 'English', locale: Locale('en')),
+  _LanguageOption(
+    key: 'zh_Hans',
+    label: '简体中文',
+    locale: Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans'),
+  ),
+  _LanguageOption(key: 'fr', label: 'Français', locale: Locale('fr')),
+  _LanguageOption(key: 'es', label: 'Español', locale: Locale('es')),
+  _LanguageOption(key: 'pt', label: 'Português', locale: Locale('pt')),
+  _LanguageOption(key: 'it', label: 'Italiano', locale: Locale('it')),
+  _LanguageOption(key: 'ru', label: 'Русский', locale: Locale('ru')),
+  _LanguageOption(key: 'tr', label: 'Türkçe', locale: Locale('tr')),
+  _LanguageOption(key: 'el', label: 'Ελληνικά', locale: Locale('el')),
+];
 
 class LanguagesSetting extends StatefulWidget {
   const LanguagesSetting({super.key});
 
   @override
-  _LanguagesSettingState createState() => _LanguagesSettingState();
+  State<LanguagesSetting> createState() => _LanguagesSettingState();
 }
 
 class _LanguagesSettingState extends State<LanguagesSetting> {
+  static const String _systemDefaultKey = '';
+  late String _selectedKey;
+
+  String _keyForLocale(Locale? locale) {
+    if (locale == null) return _systemDefaultKey;
+    if (locale.languageCode == 'zh') return 'zh_Hans';
+    for (final lang in _languages) {
+      if (lang.locale.languageCode == locale.languageCode) {
+        return lang.key;
+      }
+    }
+    return _systemDefaultKey;
+  }
+
   @override
   void initState() {
     super.initState();
-    findSystemLocale();
+    _selectedKey = _keyForLocale(context.read<SettingState>().locale);
+    _syncStoredPreference();
   }
 
-  Future<void> _setLocale(Locale? locale, {bool systemDefault = false}) async {
-    var localeStorage = KeyValueStorage(localeKey);
-    if (systemDefault) {
-      await localeStorage.saveStringList([]);
-      await findSystemLocale();
-      String systemLanCode;
-      final list = Intl.systemLocale.split('_');
-      if (list.length == 2) {
-        systemLanCode = list.first;
-      } else if (list.length == 3) {
-        systemLanCode = '${list[0]}_${list[1]}';
-      } else {
-        systemLanCode = 'en';
-      }
-      await S.load(Locale(systemLanCode));
-      if (mounted) {
-        setState(() {});
-      }
-    } else {
-      await localeStorage.saveStringList([
-        locale!.languageCode,
-        locale.countryCode ?? '',
-      ]);
-      await S.load(locale);
-      if (mounted) {
-        setState(() {});
-      }
+  Future<void> _syncStoredPreference() async {
+    final stored = await KeyValueStorage(localeKey).getStringList();
+    if (!mounted) return;
+    if (stored.isEmpty && _selectedKey != _systemDefaultKey) {
+      setState(() => _selectedKey = _systemDefaultKey);
     }
   }
 
-  Widget _langListTile(String lang, {required Locale locale}) => ListTile(
-    title: Text(lang, style: context.textTheme.bodyMedium),
-    onTap: () => _setLocale(locale),
+  Future<void> _selectKey(String? key) async {
+    if (key == null) return;
+    final settings = context.read<SettingState>();
+    setState(() => _selectedKey = key);
+    if (key == _systemDefaultKey) {
+      await settings.setLocale(null);
+    } else {
+      final option = _languages.firstWhere((e) => e.key == key);
+      await settings.setLocale(option.locale);
+    }
+  }
+
+  Widget _langListTile(String label, {required String value}) => ListTile(
+    title: Text(label, style: context.textTheme.bodyMedium),
+    onTap: () => _selectKey(value),
     dense: true,
     contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-    trailing: Transform.scale(scale: 0.8, child: Radio<Locale>(value: locale)),
+    trailing: Radio<String>(value: value),
   );
 
   @override
   Widget build(BuildContext context) {
-    final textStyle = context.textTheme.bodyMedium!;
     final s = context.s;
-    return RadioGroup<Locale>(
-      groupValue: Locale(Intl.getCurrentLocale()),
-      onChanged: _setLocale,
+    return RadioGroup<String>(
+      groupValue: _selectedKey,
+      onChanged: _selectKey,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
+          _langListTile(s.systemDefault, value: _systemDefaultKey),
+          for (final lang in _languages)
+            _langListTile(lang.label, value: lang.key),
+          const Divider(height: 1),
           ListTile(
-            title: Text(
-              s.systemDefault,
-              style: textStyle.copyWith(
-                color: Intl.systemLocale.contains(Intl.getCurrentLocale())
-                    ? context.accentColor
-                    : null,
-              ),
-            ),
-            dense: true,
             onTap: () =>
-                _setLocale(Locale(Intl.systemLocale), systemDefault: true),
-            contentPadding: const EdgeInsets.only(left: 20, right: 20),
-          ),
-          _langListTile('English', locale: Locale('en')),
-          _langListTile('简体中文', locale: Locale('zh_Hans')),
-          _langListTile('Français', locale: Locale('fr')),
-          _langListTile('Español', locale: Locale('es')),
-          _langListTile('Português', locale: Locale('pt')),
-          _langListTile('Italiano', locale: Locale('it')),
-          _langListTile('Türkçe', locale: Locale('tr')),
-          _langListTile('Ελληνικά', locale: Locale('el')),
-          Divider(height: 1),
-          ListTile(
-            onTap: () => 'mailto:<tsacdop.app@gmail.com>?subject=Tsacdop localization project'
-                .launchUrl,
-            contentPadding: const EdgeInsets.only(left: 20, right: 20),
+                'mailto:tsacdop.app@gmail.com?subject=Tsacdop localization project'
+                    .launchUrl,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 20,
+              vertical: 6,
+            ),
             dense: true,
             title: Align(
               alignment: Alignment.centerLeft,
               child: Image(
                 image: Theme.of(context).brightness == Brightness.light
-                    ? AssetImage('assets/localizely_logo.png')
-                    : AssetImage('assets/localizely_logo_light.png'),
+                    ? const AssetImage('assets/localizely_logo.png')
+                    : const AssetImage('assets/localizely_logo_light.png'),
                 height: 20,
               ),
             ),
-            subtitle: Text(
-              "If you'd like to contribute to localization project, please contact me.",
+            subtitle: const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                "If you'd like to contribute to localization project, please contact me.",
+              ),
             ),
           ),
+          const SizedBox(height: 12),
         ],
       ),
     );

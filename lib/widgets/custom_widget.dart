@@ -18,20 +18,31 @@ class LayoutPainter extends CustomPainter {
   LayoutPainter(this.scale, this.color);
   @override
   void paint(Canvas canvas, Size size) {
-    var paint = Paint()
-      ..color = color!
-      ..strokeWidth = 1.0
+    if (size.isEmpty) return;
+    const strokeWidth = 1.4;
+    final paint = Paint()
+      ..color = color ?? Colors.grey
+      ..strokeWidth = strokeWidth
       ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
 
-    canvas.drawRect(Rect.fromLTRB(0, 0, 10 + 5 * scale!, 10), paint);
-    if (scale! < 4) {
-      canvas.drawRect(
-        Rect.fromLTRB(10 + 5 * scale!, 0, 20 + 10 * scale!, 10),
-        paint,
-      );
-      canvas.drawRect(
-        Rect.fromLTRB(20 + 5 * scale!, 0, 30, 10 - 10 * scale!),
+    final s = scale ?? 0.0;
+    final count = s >= 2.0 ? 1 : (s >= 0.5 ? 2 : 3);
+    final inset = strokeWidth / 2;
+    final usableWidth = (size.width - strokeWidth).clamp(0.0, size.width);
+    final usableHeight = (size.height - strokeWidth).clamp(0.0, size.height);
+    final gap = count > 1 ? (size.width * 0.1).clamp(2.0, 4.0) : 0.0;
+    final rectWidth = (usableWidth - gap * (count - 1)) / count;
+    final radius = Radius.circular((usableHeight * 0.25).clamp(1.5, 3.0));
+
+    for (var i = 0; i < count; i++) {
+      final left = inset + i * (rectWidth + gap);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(left, inset, rectWidth, usableHeight),
+          radius,
+        ),
         paint,
       );
     }
@@ -78,63 +89,67 @@ class MultiSelectPainter extends CustomPainter {
 class StarSky extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final points = [
-      Offset(50, 100),
-      Offset(150, 75),
-      Offset(250, 250),
-      Offset(130, 200),
-      Offset(270, 150),
-    ];
-    final pisces = [
-      Offset(9, 4),
-      Offset(11, 5),
-      Offset(7, 6),
-      Offset(10, 7),
-      Offset(8, 8),
-      Offset(9, 13),
-      Offset(12, 17),
-      Offset(5, 19),
-      Offset(7, 19),
-    ].map((e) => e * 10).toList();
-    final orion = [
-      Offset(3, 1),
-      Offset(6, 1),
-      Offset(1, 4),
-      Offset(2, 4),
-      Offset(2, 7),
-      Offset(10, 8),
-      Offset(3, 10),
-      Offset(8, 10),
-      Offset(19, 11),
-      Offset(11, 13),
-      Offset(18, 14),
-      Offset(5, 19),
-      Offset(7, 19),
-      Offset(9, 18),
-      Offset(15, 19),
-      Offset(16, 18),
-      Offset(2, 25),
-      Offset(10, 26),
-    ].map((e) => Offset(e.dx * 10 + 250, e.dy * 10)).toList();
+    if (size.isEmpty) return;
+    Offset normalize(Offset p) =>
+        Offset(p.dx / 450.0 * size.width, p.dy / 270.0 * size.height);
 
-    var paint = Paint()
+    final points = [
+      const Offset(50, 100),
+      const Offset(150, 75),
+      const Offset(250, 250),
+      const Offset(130, 200),
+      const Offset(270, 150),
+    ].map(normalize).toList();
+    final pisces = [
+      const Offset(9, 4),
+      const Offset(11, 5),
+      const Offset(7, 6),
+      const Offset(10, 7),
+      const Offset(8, 8),
+      const Offset(9, 13),
+      const Offset(12, 17),
+      const Offset(5, 19),
+      const Offset(7, 19),
+    ].map((e) => normalize(e * 10)).toList();
+    final orion = [
+      const Offset(3, 1),
+      const Offset(6, 1),
+      const Offset(1, 4),
+      const Offset(2, 4),
+      const Offset(2, 7),
+      const Offset(10, 8),
+      const Offset(3, 10),
+      const Offset(8, 10),
+      const Offset(19, 11),
+      const Offset(11, 13),
+      const Offset(18, 14),
+      const Offset(5, 19),
+      const Offset(7, 19),
+      const Offset(9, 18),
+      const Offset(15, 19),
+      const Offset(16, 18),
+      const Offset(2, 25),
+      const Offset(10, 26),
+    ].map((e) => normalize(Offset(e.dx * 10 + 250, e.dy * 10))).toList();
+
+    final paint = Paint()
       ..color = Colors.white
       ..strokeWidth = 2.0
       ..strokeCap = StrokeCap.round;
-    var fullPaint = Paint()
+    final fullPaint = Paint()
       ..color = Colors.white
       ..strokeWidth = 1.0
       ..strokeCap = StrokeCap.butt
       ..style = PaintingStyle.fill;
-    darwStar(Offset center, double radius) {
+    void drawStar(Offset center, double radius) {
       canvas.drawCircle(center, radius, paint);
-      var path = Path()
+      final path = Path()
         ..addOval(Rect.fromCircle(center: center, radius: radius * 2));
-      canvas.drawShadow(path.shift(Offset(0, -6)), Colors.white, 6, true);
+      canvas.drawShadow(path.shift(const Offset(0, -6)), Colors.white, 6, true);
     }
 
-    darwBigStar(Offset center, double radius) {
-      var path = Path();
+    void drawBigStar(Offset center, double radius) {
+      final path = Path();
       path.moveTo(center.dx - radius * 1.5, center.dy);
       path.quadraticBezierTo(
         center.dx - radius * 0.2,
@@ -163,18 +178,23 @@ class StarSky extends CustomPainter {
       path.close();
 
       canvas.drawPath(path, fullPaint);
-      canvas.drawShadow(path.shift(Offset(0, -6)), Colors.white, 10, true);
+      canvas.drawShadow(
+        path.shift(const Offset(0, -6)),
+        Colors.white,
+        10,
+        true,
+      );
     }
 
-    for (var center in pisces) {
-      darwStar(center, 2);
+    for (final center in pisces) {
+      drawStar(center, 2);
     }
-    for (var center in orion) {
-      darwStar(center, 2);
+    for (final center in orion) {
+      drawStar(center, 2);
     }
-    for (var center in points) {
-      darwBigStar(center, 4);
-      darwStar(center, 2);
+    for (final center in points) {
+      drawBigStar(center, 4);
+      drawStar(center, 2);
     }
   }
 
@@ -352,7 +372,7 @@ class HideListened extends StatefulWidget {
   final bool? hideListened;
   const HideListened({this.hideListened, super.key});
   @override
-  _HideListenedState createState() => _HideListenedState();
+  State<HideListened> createState() => _HideListenedState();
 }
 
 class _HideListenedState extends State<HideListened>
@@ -402,40 +422,51 @@ class _HideListenedState extends State<HideListened>
   }
 }
 
-//Add new episode to palylist
+//Add new episode to playlist
 class AddToPlaylistPainter extends CustomPainter {
   final Color color;
   final Color textColor;
   AddToPlaylistPainter(this.color, this.textColor);
   @override
   void paint(Canvas canvas, Size size) {
-    var paint = Paint()
+    if (size.isEmpty) return;
+    final paint = Paint()
       ..color = color
-      ..strokeWidth = 1
+      ..strokeWidth = 1.2
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
-    var path = Path();
-    path.moveTo(0, size.height / 5);
-    path.lineTo(size.width * 4 / 7, size.height / 5);
-    path.moveTo(0, size.height / 2);
-    path.lineTo(size.width * 4 / 7, size.height / 2);
-    path.moveTo(0, size.height * 4 / 5);
-    path.lineTo(size.width * 3 / 7, size.height * 4 / 5);
+    final path = Path()
+      ..moveTo(0, size.height / 5)
+      ..lineTo(size.width * 4 / 7, size.height / 5)
+      ..moveTo(0, size.height / 2)
+      ..lineTo(size.width * 4 / 7, size.height / 2)
+      ..moveTo(0, size.height * 4 / 5)
+      ..lineTo(size.width * 3 / 7, size.height * 4 / 5);
 
-    var textPainter = TextPainter(
+    canvas.drawPath(path, paint);
+
+    final fontSize = (size.shortestSide * 0.48).clamp(8.0, 14.0);
+    final textPainter = TextPainter(
       textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
       text: TextSpan(
         text: 'N',
         style: TextStyle(
           fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.w600,
           color: textColor,
-          fontSize: 10,
+          fontSize: fontSize,
+          height: 1.0,
         ),
       ),
     )..layout();
-    textPainter.paint(canvas, Offset(size.width * 4 / 7, size.height * 3 / 5));
-    canvas.drawPath(path, paint);
+    try {
+      final dx = (size.width - textPainter.width).clamp(0.0, size.width);
+      final dy = (size.height - textPainter.height).clamp(0.0, size.height);
+      textPainter.paint(canvas, Offset(dx, dy));
+    } finally {
+      textPainter.dispose();
+    }
   }
 
   @override
@@ -452,36 +483,46 @@ class RemoveNewFlagPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    var paint = Paint()
-      ..color = color!
-      ..strokeWidth = 1
+    if (size.isEmpty) return;
+    final paint = Paint()
+      ..color = color ?? Colors.grey
+      ..strokeWidth = 1.2
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
 
-    var path = Path();
+    final path = Path()
+      ..moveTo(size.width * 3 / 5, size.height / 5)
+      ..lineTo(size.width * 4 / 5, size.height * 2 / 5)
+      ..lineTo(size.width * 2 / 5, size.height * 4 / 5)
+      ..lineTo(size.width / 5, size.height * 3 / 5)
+      ..lineTo(size.width * 3 / 5, size.height / 5)
+      ..moveTo(size.width * 2 / 5, size.height * 2 / 5)
+      ..lineTo(size.width * 3 / 5, size.height * 3 / 5);
 
-    path.moveTo(size.width * 3 / 5, size.height / 5);
-    path.lineTo(size.width * 4 / 5, size.height * 2 / 5);
-    path.lineTo(size.width * 2 / 5, size.height * 4 / 5);
-    path.lineTo(size.width / 5, size.height * 3 / 5);
-    path.lineTo(size.width * 3 / 5, size.height / 5);
-    path.moveTo(size.width * 2 / 5, size.height * 2 / 5);
-    path.lineTo(size.width * 3 / 5, size.height * 3 / 5);
+    canvas.drawPath(path, paint);
 
-    var textPainter = TextPainter(
+    final fontSize = (size.shortestSide * 0.45).clamp(8.0, 14.0);
+    final textPainter = TextPainter(
       textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
       text: TextSpan(
         text: 'N',
         style: TextStyle(
           fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.w600,
           color: textColor,
-          fontSize: 10,
+          fontSize: fontSize,
+          height: 1.0,
         ),
       ),
     )..layout();
-    textPainter.paint(canvas, Offset(size.width * 4 / 7, size.height * 3 / 5));
-    canvas.drawPath(path, paint);
+    try {
+      final dx = (size.width - textPainter.width).clamp(0.0, size.width);
+      final dy = (size.height - textPainter.height).clamp(0.0, size.height);
+      textPainter.paint(canvas, Offset(dx, dy));
+    } finally {
+      textPainter.dispose();
+    }
   }
 
   @override
@@ -508,40 +549,32 @@ class WavePainter extends CustomPainter {
        super(repaint: animate ? animation : null);
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    const strokeWidth = 2.0;
+    final inset = strokeWidth / 2;
+    final usableWidth = (size.width - strokeWidth).clamp(0.0, size.width);
+    final halfHeight = size.height / 2;
+    final maxHalfExtent = (halfHeight - inset).clamp(0.0, halfHeight);
+
     final fraction = _animate ? (_animation?.value ?? _fraction) : _fraction;
     final value = fraction < 0.5 ? fraction : 1 - fraction;
-    var path = Path();
-    var paint = Paint()
+    final paint = Paint()
       ..color = _color
-      ..strokeWidth = 2.0
+      ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
-    path.moveTo(0, size.height / 2);
-    path.lineTo(0, size.height / 2 + size.height * value * 0.2);
-    path.moveTo(0, size.height / 2);
-    path.lineTo(0, size.height / 2 - size.height * value * 0.2);
-    path.moveTo(size.width / 4, size.height / 2);
-    path.lineTo(size.width / 4, size.height / 2 + size.height * value * 0.8);
-    path.moveTo(size.width / 4, size.height / 2);
-    path.lineTo(size.width / 4, size.height / 2 - size.height * value * 0.8);
-    path.moveTo(size.width / 2, size.height / 2);
-    path.lineTo(size.width / 2, size.height / 2 + size.height * value * 0.5);
-    path.moveTo(size.width / 2, size.height / 2);
-    path.lineTo(size.width / 2, size.height / 2 - size.height * value * 0.5);
-    path.moveTo(size.width * 3 / 4, size.height / 2);
-    path.lineTo(
-      size.width * 3 / 4,
-      size.height / 2 + size.height * value * 0.6,
-    );
-    path.moveTo(size.width * 3 / 4, size.height / 2);
-    path.lineTo(
-      size.width * 3 / 4,
-      size.height / 2 - size.height * value * 0.6,
-    );
-    path.moveTo(size.width, size.height / 2);
-    path.lineTo(size.width, size.height / 2 + size.height * value * 0.2);
-    path.moveTo(size.width, size.height / 2);
-    path.lineTo(size.width, size.height / 2 - size.height * value * 0.2);
+
+    const weights = [0.2, 0.8, 0.5, 0.6, 0.2];
+    final path = Path();
+    for (var i = 0; i < weights.length; i++) {
+      final x = inset + usableWidth * (i / (weights.length - 1));
+      final extent = (size.height * value * weights[i]).clamp(
+        0.0,
+        maxHalfExtent,
+      );
+      path.moveTo(x, halfHeight - extent);
+      path.lineTo(x, halfHeight + extent);
+    }
     canvas.drawPath(path, paint);
   }
 
@@ -559,7 +592,7 @@ class WaveLoader extends StatefulWidget {
   final bool animate;
   const WaveLoader({this.color, this.animate = true, super.key});
   @override
-  _WaveLoaderState createState() => _WaveLoaderState();
+  State<WaveLoader> createState() => _WaveLoaderState();
 }
 
 class _WaveLoaderState extends State<WaveLoader>
@@ -570,7 +603,7 @@ class _WaveLoaderState extends State<WaveLoader>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: 1000),
+      duration: const Duration(milliseconds: 1000),
     );
     if (widget.animate) {
       _controller.repeat();
@@ -600,7 +633,7 @@ class _WaveLoaderState extends State<WaveLoader>
     return RepaintBoundary(
       child: CustomPaint(
         painter: WavePainter(
-          widget.animate ? 0.0 : 1.0,
+          widget.animate ? 0.0 : 0.25,
           widget.color ?? Colors.white,
           animation: _controller,
           animate: widget.animate,
@@ -703,7 +736,7 @@ class LineLoader extends StatefulWidget {
   const LineLoader({super.key});
 
   @override
-  _LineLoaderState createState() => _LineLoaderState();
+  State<LineLoader> createState() => _LineLoaderState();
 }
 
 class _LineLoaderState extends State<LineLoader>
@@ -738,7 +771,7 @@ class ImageRotate extends StatefulWidget {
   final EpisodeBrief? episodeItem;
   const ImageRotate({this.episodeItem, super.key});
   @override
-  _ImageRotateState createState() => _ImageRotateState();
+  State<ImageRotate> createState() => _ImageRotateState();
 }
 
 class _ImageRotateState extends State<ImageRotate>
@@ -789,7 +822,7 @@ class LoveOpen extends StatefulWidget {
   const LoveOpen({super.key});
 
   @override
-  _LoveOpenState createState() => _LoveOpenState();
+  State<LoveOpen> createState() => _LoveOpenState();
 }
 
 class _LoveOpenState extends State<LoveOpen>
@@ -882,7 +915,7 @@ class HeartSet extends StatefulWidget {
   const HeartSet({super.key, this.height, this.width});
 
   @override
-  _HeartSetState createState() => _HeartSetState();
+  State<HeartSet> createState() => _HeartSetState();
 }
 
 class _HeartSetState extends State<HeartSet>
@@ -915,18 +948,19 @@ class _HeartSetState extends State<HeartSet>
 
   @override
   Widget build(BuildContext context) {
+    final heartColor = context.colorScheme.error;
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _animation,
         builder: (context, _) {
           final value = _animation.value;
           return Container(
-            height: widget.height,
-            width: widget.width,
+            height: widget.height ?? 40.0,
+            width: widget.width ?? 40.0,
             alignment: Alignment(0.5, 1 - value),
             child: Icon(
               Icons.favorite,
-              color: Colors.blue.withValues(alpha: 0.7),
+              color: heartColor.withValues(alpha: 0.8),
               size: 20 * value,
             ),
           );
@@ -942,7 +976,7 @@ class HeartOpen extends StatefulWidget {
   const HeartOpen({super.key, this.height, this.width});
 
   @override
-  _HeartOpenState createState() => _HeartOpenState();
+  State<HeartOpen> createState() => _HeartOpenState();
 }
 
 class _HeartOpenState extends State<HeartOpen>
@@ -954,7 +988,7 @@ class _HeartOpenState extends State<HeartOpen>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: Duration(seconds: 2),
+      duration: const Duration(seconds: 2),
     );
 
     _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
@@ -973,17 +1007,22 @@ class _HeartOpenState extends State<HeartOpen>
     super.dispose();
   }
 
-  Widget _position(int i, double value) {
-    var scale = _list[i];
-    var position = _list[i + 1];
+  Widget _position(
+    int i,
+    double value,
+    double width,
+    double height,
+    Color heartColor,
+  ) {
+    final scale = _list[i];
+    final position = _list[i + 1];
+    final opacity = value > 0.5 ? (2 - value * 2).clamp(0.0, 1.0) : 1.0;
     return Positioned(
-      left: widget.width! * position,
-      bottom: widget.height! * value * scale,
+      left: width * position,
+      bottom: height * value * scale,
       child: Icon(
         Icons.favorite,
-        color: value > 0.5
-            ? Colors.red.withValues(alpha: 2 - value * 2)
-            : Colors.red,
+        color: heartColor.withValues(alpha: opacity),
         size: 20 * value * scale,
       ),
     );
@@ -996,6 +1035,9 @@ class _HeartOpenState extends State<HeartOpen>
   final List<int> _index = List<int>.generate(19, (index) => index);
   @override
   Widget build(BuildContext context) {
+    final width = widget.width ?? 50.0;
+    final height = widget.height ?? 80.0;
+    final heartColor = context.colorScheme.error;
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _animation,
@@ -1004,16 +1046,18 @@ class _HeartOpenState extends State<HeartOpen>
           return Stack(
             children: <Widget>[
               Container(
-                height: widget.height,
-                width: widget.width,
+                height: height,
+                width: width,
                 alignment: Alignment(0.5, 1 - value),
                 child: Icon(
                   Icons.favorite,
-                  color: Colors.blue.withValues(alpha: 0.7),
+                  color: heartColor.withValues(alpha: 0.8),
                   size: 20 * value,
                 ),
               ),
-              ..._index.map<Widget>((i) => _position(i, value)),
+              ..._index.map<Widget>(
+                (i) => _position(i, value, width, height, heartColor),
+              ),
             ],
           );
         },
@@ -1082,58 +1126,69 @@ class DownloadPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    var paint = Paint()
-      ..color = color!
+    if (size.isEmpty) return;
+    final resolvedColor = color ?? Colors.grey;
+    final resolvedProgressColor = progressColor ?? resolvedColor;
+    final resolvedFraction = fraction ?? 0.0;
+
+    final paint = Paint()
+      ..color = resolvedColor
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round;
-    var circlePaint = Paint()
-      ..color = color!.withAlpha(70)
+    final circlePaint = Paint()
+      ..color = resolvedColor.withAlpha(70)
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke;
-    var progressPaint = Paint()
-      ..color = progressColor!
+    final progressPaint = Paint()
+      ..color = resolvedProgressColor
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke;
-    var width = size.width;
-    var height = size.height;
-    var center = Offset(size.width / 2, size.height / 2);
+
+    final width = size.width;
+    final height = size.height;
+    final center = Offset(width / 2, height / 2);
+    final inset = stroke / 2;
+    final arcRadius = (math.min(width, height) / 2 - inset).clamp(
+      0.0,
+      double.infinity,
+    );
+
     if (pauseProgress == 0 && progress < 1) {
+      final topY = (height * 0.16).clamp(inset, height * 0.35);
+      final bottomY = height * 0.74;
+      canvas.drawLine(Offset(width / 2, topY), Offset(width / 2, bottomY), paint);
       canvas.drawLine(
-        Offset(width / 2, 4),
-        Offset(width / 2, height * 4 / 5),
+        Offset(width * 0.25, height * 0.48),
+        Offset(width / 2, bottomY),
         paint,
       );
       canvas.drawLine(
-        Offset(width / 4, height / 2),
-        Offset(width / 2, height * 4 / 5),
-        paint,
-      );
-      canvas.drawLine(
-        Offset(width * 3 / 4, height / 2),
-        Offset(width / 2, height * 4 / 5),
+        Offset(width * 0.75, height * 0.48),
+        Offset(width / 2, bottomY),
         paint,
       );
     }
 
-    if (fraction == 0) {
+    if (resolvedFraction == 0) {
+      final baseY = height - inset;
       canvas.drawLine(
-        Offset(width / 5, height),
-        Offset(width * 4 / 5, height),
+        Offset(width * 0.2, baseY),
+        Offset(width * 0.8, baseY),
         paint,
       );
     } else if (progress < 1) {
       canvas.drawArc(
-        Rect.fromCircle(center: center, radius: width / 2),
+        Rect.fromCircle(center: center, radius: arcRadius),
         math.pi / 2,
-        math.pi * fraction!,
+        math.pi * resolvedFraction,
         false,
         circlePaint,
       );
       canvas.drawArc(
-        Rect.fromCircle(center: center, radius: width / 2),
+        Rect.fromCircle(center: center, radius: arcRadius),
         math.pi / 2,
-        -math.pi * fraction!,
+        -math.pi * resolvedFraction,
         false,
         circlePaint,
       );
@@ -1141,25 +1196,25 @@ class DownloadPainter extends CustomPainter {
 
     if (progress == 1) {
       canvas.drawLine(
-        Offset(width / 5, height * 9 / 10),
-        Offset(width * 4 / 5, height * 9 / 10),
+        Offset(width * 0.2, height * 0.88),
+        Offset(width * 0.8, height * 0.88),
         progressPaint,
       );
       canvas.drawLine(
-        Offset(width / 5, height * 5 / 10),
-        Offset(width * 2 / 5, height * 7 / 10),
+        Offset(width * 0.2, height * 0.5),
+        Offset(width * 0.42, height * 0.7),
         progressPaint,
       );
       canvas.drawLine(
-        Offset(width * 4 / 5, height * 3 / 10),
-        Offset(width * 2 / 5, height * 7 / 10),
+        Offset(width * 0.8, height * 0.28),
+        Offset(width * 0.42, height * 0.7),
         progressPaint,
       );
     }
 
-    if (fraction == 1 && progress < 1) {
+    if (resolvedFraction == 1 && progress < 1) {
       canvas.drawArc(
-        Rect.fromCircle(center: center, radius: width / 2),
+        Rect.fromCircle(center: center, radius: arcRadius),
         -math.pi / 2,
         math.pi * 2 * progress,
         false,
@@ -1213,32 +1268,30 @@ class LayoutButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       padding: EdgeInsets.zero,
+      tooltip: context.s.settingsLayout,
       onPressed: () {
         if (layout == Layout.three) {
-          onPressed!(Layout.one);
+          onPressed?.call(Layout.one);
         } else if (layout == Layout.two) {
-          onPressed!(Layout.three);
+          onPressed?.call(Layout.three);
         } else {
-          onPressed!(Layout.two);
+          onPressed?.call(Layout.two);
         }
       },
-      icon: layout == Layout.three
-          ? SizedBox(
-              height: 10,
-              width: 30,
-              child: CustomPaint(painter: LayoutPainter(0, context.textColor)),
-            )
-          : layout == Layout.two
-          ? SizedBox(
-              height: 10,
-              width: 30,
-              child: CustomPaint(painter: LayoutPainter(1, context.textColor)),
-            )
-          : SizedBox(
-              height: 10,
-              width: 30,
-              child: CustomPaint(painter: LayoutPainter(4, context.textColor)),
-            ),
+      icon: SizedBox(
+        height: 12,
+        width: 30,
+        child: CustomPaint(
+          painter: LayoutPainter(
+            layout == Layout.three
+                ? 0
+                : layout == Layout.two
+                ? 1
+                : 4,
+            context.textColor,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1280,7 +1333,7 @@ class MeteorLoader extends StatefulWidget {
   const MeteorLoader({super.key});
 
   @override
-  _MeteorLoaderState createState() => _MeteorLoaderState();
+  State<MeteorLoader> createState() => _MeteorLoaderState();
 }
 
 class _MeteorLoaderState extends State<MeteorLoader>
@@ -1478,20 +1531,33 @@ class CustomBackButton extends StatelessWidget {
 }
 
 // Episode tag widget.
-Widget episodeTag(String text, Color? color) {
-  if (text == '') {
-    return Center();
+Widget episodeTag(String text, Color? color, {Color? textColor}) {
+  if (text.isEmpty) {
+    return const SizedBox.shrink();
   }
+  final bg = color ?? Colors.grey.shade300;
+  final fg =
+      textColor ??
+      (ThemeData.estimateBrightnessForColor(bg) == Brightness.dark
+          ? Colors.white
+          : Colors.black87);
   return Container(
     decoration: BoxDecoration(
-      color: color,
-      borderRadius: BorderRadius.circular(15.0),
+      color: bg,
+      borderRadius: BorderRadius.circular(12.0),
     ),
-    height: 25.0,
-    margin: EdgeInsets.only(right: 10.0),
-    padding: EdgeInsets.symmetric(horizontal: 8.0),
-    alignment: Alignment.center,
-    child: Text(text, style: TextStyle(fontSize: 14.0, color: Colors.black)),
+    padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 3.0),
+    child: Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 12.0,
+        fontWeight: FontWeight.w500,
+        height: 1.2,
+        color: fg,
+      ),
+    ),
   );
 }
 
@@ -1501,11 +1567,10 @@ class SleepTimerPicker extends StatefulWidget {
   const SleepTimerPicker({this.onChange, super.key});
 
   @override
-  _SleepTimerPickerState createState() => _SleepTimerPickerState();
+  State<SleepTimerPicker> createState() => _SleepTimerPickerState();
 }
 
 class _SleepTimerPickerState extends State<SleepTimerPicker> {
-  final textStyle = TextStyle(fontSize: 60);
   late int hour;
   late int minute;
   @override
@@ -1515,8 +1580,9 @@ class _SleepTimerPickerState extends State<SleepTimerPicker> {
   }
 
   void _initTimer() {
-    var h = DateTime.now().hour;
-    var m = DateTime.now().minute;
+    final now = DateTime.now();
+    final h = now.hour;
+    final m = now.minute;
     if (m > 50) {
       hour = (h + 1) % 24;
       minute = 0;
@@ -1527,81 +1593,99 @@ class _SleepTimerPickerState extends State<SleepTimerPicker> {
   }
 
   Duration _getDuration() {
-    var h = DateTime.now().hour;
-    var m = DateTime.now().minute;
-    var d =
-        Duration(hours: hour, minutes: minute) - Duration(hours: h, minutes: m);
+    final now = DateTime.now();
+    final d =
+        Duration(hours: hour, minutes: minute) -
+        Duration(hours: now.hour, minutes: now.minute);
     if (d >= Duration.zero) {
       return d;
     } else {
-      return Duration(hours: 24) - d;
+      return const Duration(hours: 24) + d;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 100,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          GestureDetector(
-            onTap: () {
-              setState(() {
-                if (hour >= 23) {
-                  hour = 0;
-                } else {
-                  hour++;
-                }
-              });
-              widget.onChange!(_getDuration());
-            },
-            onLongPress: () {
-              setState(() {
-                hour = DateTime.now().hour;
-              });
-              widget.onChange!(_getDuration());
-            },
-            child: Container(
-              decoration: BoxDecoration(
-                color: context.primaryColorDark,
-                borderRadius: BorderRadius.circular(10),
+    final digitStyle = TextStyle(
+      fontSize: 44,
+      fontWeight: FontWeight.w600,
+      height: 1.1,
+      color: context.onSurface,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Material(
+              color: context.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(14),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () {
+                  setState(() {
+                    hour = hour >= 23 ? 0 : hour + 1;
+                  });
+                  widget.onChange?.call(_getDuration());
+                },
+                onLongPress: () {
+                  setState(() {
+                    hour = DateTime.now().hour;
+                  });
+                  widget.onChange?.call(_getDuration());
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  child: Text(
+                    hour.toString().padLeft(2, '0'),
+                    style: digitStyle,
+                  ),
+                ),
               ),
-              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Text(hour.toString().padLeft(2, '0'), style: textStyle),
             ),
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 10),
-            child: Text(':', style: textStyle),
-          ),
-          GestureDetector(
-            onTap: (() {
-              setState(() {
-                if (minute >= 55) {
-                  minute = 0;
-                } else {
-                  minute += 5;
-                }
-              });
-              widget.onChange!(_getDuration());
-            }),
-            onLongPress: () {
-              setState(() {
-                minute = 0;
-              });
-              widget.onChange!(_getDuration());
-            },
-            child: Container(
-              decoration: BoxDecoration(
-                color: context.primaryColorDark,
-                borderRadius: BorderRadius.circular(10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Text(':', style: digitStyle),
+            ),
+            Material(
+              color: context.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(14),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () {
+                  setState(() {
+                    minute = minute >= 55 ? 0 : minute + 5;
+                  });
+                  widget.onChange?.call(_getDuration());
+                },
+                onLongPress: () {
+                  setState(() {
+                    minute = 0;
+                  });
+                  widget.onChange?.call(_getDuration());
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  child: Text(
+                    minute.toString().padLeft(2, '0'),
+                    style: digitStyle,
+                  ),
+                ),
               ),
-              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Text(minute.toString().padLeft(2, '0'), style: textStyle),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1613,7 +1697,7 @@ class UpDownIndicator extends StatefulWidget {
   const UpDownIndicator({this.status, this.color = Colors.white, super.key});
 
   @override
-  _UpDownIndicatorState createState() => _UpDownIndicatorState();
+  State<UpDownIndicator> createState() => _UpDownIndicatorState();
 }
 
 class _UpDownIndicatorState extends State<UpDownIndicator>
@@ -1625,20 +1709,26 @@ class _UpDownIndicatorState extends State<UpDownIndicator>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 300),
     );
-    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
-    if (widget.status == true) {
+    _animation = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
+    if (widget.status ?? false) {
       _controller.value = 1.0;
     }
   }
 
   @override
   void didUpdateWidget(covariant UpDownIndicator oldWidget) {
-    if (widget.status != oldWidget.status) {
-      widget.status! ? _controller.forward() : _controller.reverse();
-    }
     super.didUpdateWidget(oldWidget);
+    final next = widget.status ?? false;
+    final prev = oldWidget.status ?? false;
+    if (next != prev) {
+      if (next) {
+        _controller.forward();
+      } else {
+        _controller.reverse();
+      }
+    }
   }
 
   @override
@@ -1654,9 +1744,7 @@ class _UpDownIndicatorState extends State<UpDownIndicator>
         animation: _animation,
         child: Icon(Icons.keyboard_arrow_down, color: widget.color),
         builder: (context, child) => Transform.rotate(
-          angle: widget.status!
-              ? math.pi * _animation.value
-              : -math.pi * _animation.value,
+          angle: math.pi * _animation.value,
           child: child,
         ),
       ),
@@ -1678,15 +1766,13 @@ class CircleProgressIndicator extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    var center = Offset(size.width / 2, size.height / 2);
+    if (size.isEmpty) return;
+    final center = Offset(size.width / 2, size.height / 2);
+    final clamped = progress.clamp(0, 100);
     canvas.drawArc(
-      Rect.fromCenter(
-        center: center,
-        height: size.height * 2,
-        width: size.width * 2,
-      ),
+      Rect.fromCenter(center: center, height: size.height, width: size.width),
       -math.pi / 2,
-      math.pi * 2 * (progress / 100),
+      math.pi * 2 * (clamped / 100),
       true,
       _paint,
     );

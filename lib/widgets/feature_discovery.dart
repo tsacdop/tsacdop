@@ -25,34 +25,83 @@ Widget featureDiscoveryOverlay(
   required String description,
 }) {
   final s = context.s;
+  final scheme = context.colorScheme;
+  final resolvedBg = backgroundColor ?? scheme.primary;
+  final isBgDark =
+      ThemeData.estimateBrightnessForColor(resolvedBg) == Brightness.dark;
+  final fgColor = isBgDark ? Colors.white : const Color(0xFF1A1C1E);
+  final resolvedButtonBg = buttonColor ?? fgColor.withValues(alpha: 0.16);
   return DescribedFeatureOverlay(
     featureId: featureId,
-    tapTarget: tapTarget,
-    title: Text(title),
-    backgroundColor: backgroundColor,
-    overflowMode: OverflowMode.clipContent,
+    tapTarget: IconTheme(
+      data: IconThemeData(color: scheme.onSurface),
+      child: tapTarget,
+    ),
+    targetColor: scheme.surfaceContainerLowest,
+    textColor: fgColor,
+    title: Text(
+      title,
+      style: context.textTheme.titleLarge?.copyWith(color: fgColor),
+    ),
+    backgroundColor: resolvedBg,
+    overflowMode: OverflowMode.wrapBackground,
     onDismiss: () {
       return Future.value(true);
     },
     description: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Text(description),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: buttonColor),
-          child: Text(
-            s.understood,
-            style: context.textTheme.labelLarge!.copyWith(color: Colors.white),
+        Text(
+          description,
+          style: context.textTheme.bodyMedium?.copyWith(
+            color: fgColor.withValues(alpha: 0.9),
           ),
-          onPressed: () async => FeatureDiscovery.completeCurrentStep(context),
         ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: buttonColor),
-          child: Text(
-            s.dismiss,
-            style: context.textTheme.labelLarge!.copyWith(color: Colors.white),
-          ),
-          onPressed: () => FeatureDiscovery.dismissAll(context),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: resolvedButtonBg,
+                foregroundColor: fgColor,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+              child: Text(
+                s.understood,
+                style: context.textTheme.labelLarge?.copyWith(color: fgColor),
+              ),
+              onPressed: () async =>
+                  FeatureDiscovery.completeCurrentStep(context),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: fgColor.withValues(alpha: 0.85),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+              child: Text(
+                s.dismiss,
+                style: context.textTheme.labelLarge?.copyWith(
+                  color: fgColor.withValues(alpha: 0.85),
+                ),
+              ),
+              onPressed: () => FeatureDiscovery.dismissAll(context),
+            ),
+          ],
         ),
       ],
     ),

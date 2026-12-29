@@ -25,69 +25,74 @@ class CustomTabView extends StatefulWidget {
 
 class _CustomTabsState extends State<CustomTabView>
     with TickerProviderStateMixin {
-  TabController? controller;
-  int? _currentCount;
-  int? _currentPosition;
+  late TabController controller;
+  late int _currentCount;
+  late int _currentPosition;
 
   @override
   void initState() {
-    _currentPosition = widget.initPosition ?? 0;
+    super.initState();
+    _currentPosition = (widget.initPosition ?? 0).clamp(
+      0,
+      widget.itemCount > 0 ? widget.itemCount - 1 : 0,
+    );
+    _currentCount = widget.itemCount;
     controller = TabController(
       length: widget.itemCount,
       vsync: this,
-      initialIndex: _currentPosition!,
+      initialIndex: _currentPosition,
     );
-    controller!.addListener(onPositionChange);
-    controller!.animation!.addListener(onScroll);
-    _currentCount = widget.itemCount;
-    super.initState();
+    controller.addListener(onPositionChange);
+    controller.animation?.addListener(onScroll);
   }
 
   @override
   void didUpdateWidget(CustomTabView oldWidget) {
+    super.didUpdateWidget(oldWidget);
     if (_currentCount != widget.itemCount) {
-      controller!.animation!.removeListener(onScroll);
-      controller!.removeListener(onPositionChange);
-      controller!.dispose();
+      controller.animation?.removeListener(onScroll);
+      controller.removeListener(onPositionChange);
+      controller.dispose();
 
       if (widget.initPosition != null) {
-        _currentPosition = widget.initPosition;
+        _currentPosition = widget.initPosition!;
       }
 
-      if (_currentPosition! > widget.itemCount - 1) {
+      if (_currentPosition > widget.itemCount - 1) {
         _currentPosition = widget.itemCount - 1;
-        _currentPosition = _currentPosition! < 0 ? 0 : _currentPosition;
-        if (widget.onPositionChange is ValueChanged<int>) {
+        if (_currentPosition < 0) _currentPosition = 0;
+        if (widget.onPositionChange != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
-              widget.onPositionChange!(_currentPosition);
+              widget.onPositionChange?.call(_currentPosition);
             }
           });
         }
       }
 
       _currentCount = widget.itemCount;
-      setState(() {
-        controller = TabController(
-          length: widget.itemCount,
-          vsync: this,
-          initialIndex: _currentPosition!,
-        );
-        controller!.addListener(onPositionChange);
-        controller!.animation!.addListener(onScroll);
-      });
-    } else if (widget.initPosition != null) {
-      controller!.animateTo(widget.initPosition!);
+      controller = TabController(
+        length: widget.itemCount,
+        vsync: this,
+        initialIndex: _currentPosition,
+      );
+      controller.addListener(onPositionChange);
+      controller.animation?.addListener(onScroll);
+    } else if (widget.initPosition != null &&
+        widget.initPosition != oldWidget.initPosition) {
+      final target = widget.initPosition!.clamp(
+        0,
+        widget.itemCount > 0 ? widget.itemCount - 1 : 0,
+      );
+      controller.animateTo(target);
     }
-
-    super.didUpdateWidget(oldWidget);
   }
 
   @override
   void dispose() {
-    controller!.animation!.removeListener(onScroll);
-    controller!.removeListener(onPositionChange);
-    controller!.dispose();
+    controller.animation?.removeListener(onScroll);
+    controller.removeListener(onPositionChange);
+    controller.dispose();
     super.dispose();
   }
 
@@ -98,13 +103,14 @@ class _CustomTabsState extends State<CustomTabView>
       children: <Widget>[
         Container(
           alignment: Alignment.centerLeft,
-          height: 50.0,
-          padding: EdgeInsets.symmetric(vertical: 10.0),
+          height: 56.0,
+          padding: const EdgeInsets.symmetric(vertical: 10),
           child: TabBar(
             dividerHeight: 0,
             indicatorSize: TabBarIndicatorSize.label,
-            labelPadding: EdgeInsets.symmetric(horizontal: 5.0),
-            indicatorPadding: EdgeInsets.symmetric(horizontal: 5.0),
+            padding: const EdgeInsets.symmetric(horizontal: 10.0),
+            labelPadding: const EdgeInsets.symmetric(horizontal: 6.0),
+            indicatorPadding: EdgeInsets.zero,
             isScrollable: true,
             tabAlignment: TabAlignment.start,
             overlayColor: const WidgetStatePropertyAll<Color>(
@@ -112,10 +118,10 @@ class _CustomTabsState extends State<CustomTabView>
             ),
             splashFactory: NoSplash.splashFactory,
             controller: controller,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.grey[700],
+            labelColor: context.onPrimary,
+            unselectedLabelColor: context.onSurfaceVariant,
             indicator: BoxDecoration(
-              borderRadius: BorderRadius.all(Radius.circular(15)),
+              borderRadius: const BorderRadius.all(Radius.circular(18)),
               color: context.accentColor,
             ),
             tabs: List.generate(
@@ -138,17 +144,16 @@ class _CustomTabsState extends State<CustomTabView>
   }
 
   void onPositionChange() {
-    if (!controller!.indexIsChanging) {
-      _currentPosition = controller!.index;
-      if (widget.onPositionChange is ValueChanged<int>) {
-        widget.onPositionChange!(_currentPosition);
-      }
+    if (controller.index != _currentPosition) {
+      _currentPosition = controller.index;
+      widget.onPositionChange?.call(_currentPosition);
     }
   }
 
   void onScroll() {
-    if (widget.onScroll is ValueChanged<double>) {
-      widget.onScroll!(controller!.animation!.value);
+    final animation = controller.animation;
+    if (animation != null) {
+      widget.onScroll?.call(animation.value);
     }
   }
 }

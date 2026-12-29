@@ -1,45 +1,65 @@
-import 'package:flutter/material.dart';
+import 'dart:math' as math;
+
 import 'package:flare_flutter/flare_actor.dart';
+import 'package:flutter/material.dart';
 
 import '../util/extension_helper.dart';
 
-class ThirdPage extends StatefulWidget {
+class ThirdPage extends StatelessWidget {
   const ThirdPage({super.key});
 
   @override
-  _ThirdPageState createState() => _ThirdPageState();
-}
-
-class _ThirdPageState extends State<ThirdPage> {
-  @override
   Widget build(BuildContext context) {
-    return Container(
-      color: Color.fromRGBO(35, 204, 198, 1),
-      child: Center(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            Container(
-              height: 200,
-              alignment: Alignment.center,
-              padding: EdgeInsets.fromLTRB(40, context.paddingTop + 20, 40, 20),
-              child: Text(
-                context.s.introThirdPage,
-                style: TextStyle(fontSize: 30, color: Colors.white),
-              ),
-            ),
-            SizedBox(
-              height: context.width * 3 / 4,
-              child: FlareActor(
-                'assets/swipe.flr',
-                alignment: Alignment.center,
-                animation: 'swipe',
-                fit: BoxFit.cover,
-              ),
-            ),
-            Spacer(),
-          ],
+    return ColoredBox(
+      color: const Color(0xFF0F766E),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(32, 24, 32, 88),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final maxArtSize = math.min(
+                constraints.maxWidth,
+                constraints.maxHeight * 0.65,
+              );
+              return Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  Flexible(
+                    flex: 0,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 16, bottom: 20),
+                      child: Text(
+                        context.s.introThirdPage,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w600,
+                          height: 1.35,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: maxArtSize,
+                          maxHeight: maxArtSize,
+                        ),
+                        child: const FlareActor(
+                          'assets/swipe.flr',
+                          alignment: Alignment.center,
+                          animation: 'swipe',
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

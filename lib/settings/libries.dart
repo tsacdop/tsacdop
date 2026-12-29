@@ -3,93 +3,69 @@ import 'package:flutter/services.dart';
 
 import '../util/extension_helper.dart';
 import '../widgets/custom_widget.dart';
-import 'licenses.dart';
+import 'licenses.dart' as licenses;
 
 class Libries extends StatelessWidget {
   const Libries({super.key});
+
+  Widget _sectionHeader(BuildContext context, String title) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+    child: Text(
+      title,
+      style: context.textTheme.titleSmall?.copyWith(color: context.accentColor),
+    ),
+  );
+
+  Widget _libraryTile(BuildContext context, licenses.Libries entry) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+    onTap: () => entry.link.launchUrl,
+    title: Text(entry.name),
+    subtitle: Text(entry.license),
+    trailing: Icon(
+      Icons.open_in_new_rounded,
+      size: 16,
+      color: context.onSurfaceVariant,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: context.overlay,
       child: Scaffold(
+        backgroundColor: context.background,
         appBar: AppBar(
           title: Text(context.s.settingsLibraries),
           leading: CustomBackButton(),
           elevation: 0,
-          backgroundColor: Theme.of(context).primaryColor,
+          scrolledUnderElevation: 0,
+          backgroundColor: context.background,
         ),
         body: SafeArea(
+          top: false,
           child: Scrollbar(
             child: SingleChildScrollView(
-              scrollDirection: Axis.vertical,
+              padding: const EdgeInsets.only(bottom: 16),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Padding(padding: EdgeInsets.all(10.0)),
-                  Container(
-                    height: 30.0,
-                    padding: EdgeInsets.symmetric(horizontal: 70),
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Google',
-                      style: Theme.of(context).textTheme.bodyLarge!
-                          .copyWith(color: context.accentColor),
-                    ),
+                  _sectionHeader(context, 'Google'),
+                  for (final entry in licenses.google)
+                    _libraryTile(context, entry),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Divider(height: 1),
                   ),
-                  Column(
-                    children: google.map<Widget>((e) {
-                      return ListTile(
-                        contentPadding: EdgeInsets.symmetric(horizontal: 80),
-                        onTap: () => e.link.launchUrl,
-                        title: Text(e.name),
-                        subtitle: Text(e.license),
-                      );
-                    }).toList(),
+                  _sectionHeader(context, context.s.fonts),
+                  for (final entry in licenses.fonts)
+                    _libraryTile(context, entry),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Divider(height: 1),
                   ),
-                  Container(
-                    height: 30.0,
-                    padding: EdgeInsets.symmetric(horizontal: 70),
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      context.s.fonts,
-                      style: Theme.of(context).textTheme.bodyLarge!
-                          .copyWith(color: context.accentColor),
-                    ),
-                  ),
-                  Column(
-                    children: fonts.map<Widget>((e) {
-                      return ListTile(
-                        contentPadding: EdgeInsets.symmetric(horizontal: 80),
-                        onTap: () => e.link.launchUrl,
-                        title: Text(e.name),
-                        subtitle: Text(e.license),
-                      );
-                    }).toList(),
-                  ),
-                  Container(
-                    height: 30.0,
-                    padding: EdgeInsets.symmetric(horizontal: 70),
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      context.s.plugins,
-                      style: Theme.of(context).textTheme.bodyLarge!
-                          .copyWith(color: context.accentColor),
-                    ),
-                  ),
-                  Container(
-                    child: Column(
-                      children: plugins.map<Widget>((e) {
-                        return ListTile(
-                          onTap: () => e.link.launchUrl,
-                          contentPadding: EdgeInsets.symmetric(horizontal: 80),
-                          title: Text(e.name),
-                          subtitle: Text(e.license),
-                        );
-                      }).toList(),
-                    ),
-                  ),
+                  _sectionHeader(context, context.s.plugins),
+                  for (final entry in licenses.plugins)
+                    _libraryTile(context, entry),
                 ],
               ),
             ),

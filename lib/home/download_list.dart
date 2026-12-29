@@ -17,14 +17,15 @@ class DownloadList extends StatefulWidget {
 }
 
 Widget _downloadButton(EpisodeTask task, BuildContext context) {
-  var downloader = Provider.of<DownloadState>(context, listen: false);
+  final downloader = Provider.of<DownloadState>(context, listen: false);
+  final s = context.s;
   Future<void> delete() async {
     try {
       await downloader.delTask(task.episode!);
     } catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${context.s.delete}: ${context.s.statusFail}')),
+        SnackBar(content: Text('${s.delete}: ${s.statusFail}')),
       );
     }
   }
@@ -35,13 +36,13 @@ Widget _downloadButton(EpisodeTask task, BuildContext context) {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            splashRadius: 20,
-            icon: Icon(Icons.pause_circle_filled),
+            tooltip: s.pause,
+            icon: const Icon(Icons.pause_circle_filled),
             onPressed: () => downloader.pauseTask(task.episode),
           ),
           IconButton(
-            splashRadius: 20,
-            icon: Icon(Icons.close),
+            tooltip: s.delete,
+            icon: const Icon(Icons.close),
             onPressed: delete,
           ),
         ],
@@ -51,13 +52,13 @@ Widget _downloadButton(EpisodeTask task, BuildContext context) {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           IconButton(
-            splashRadius: 20,
-            icon: Icon(Icons.refresh, color: Colors.red),
+            tooltip: s.refresh,
+            icon: Icon(Icons.refresh, color: context.error),
             onPressed: () => downloader.retryTask(task.episode!),
           ),
           IconButton(
-            splashRadius: 20,
-            icon: Icon(Icons.close),
+            tooltip: s.delete,
+            icon: const Icon(Icons.close),
             onPressed: delete,
           ),
         ],
@@ -67,19 +68,39 @@ Widget _downloadButton(EpisodeTask task, BuildContext context) {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            splashRadius: 20,
-            icon: Icon(Icons.play_circle_filled),
+            tooltip: s.play,
+            icon: const Icon(Icons.play_circle_filled),
             onPressed: () => downloader.resumeTask(task.episode!),
           ),
           IconButton(
-            splashRadius: 20,
-            icon: Icon(Icons.close),
+            tooltip: s.delete,
+            icon: const Icon(Icons.close),
+            onPressed: delete,
+          ),
+        ],
+      );
+    case DownloadTaskStatus.enqueued:
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: s.delete,
+            icon: const Icon(Icons.close),
             onPressed: delete,
           ),
         ],
       );
     default:
-      return SizedBox(width: 10, height: 10);
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: s.delete,
+            icon: const Icon(Icons.close),
+            onPressed: delete,
+          ),
+        ],
+      );
   }
 }
 
@@ -88,90 +109,115 @@ class _DownloadListState extends State<DownloadList> {
   Widget build(BuildContext context) {
     return Selector<DownloadState, String>(
       selector: (_, downloader) {
-        final active = downloader.episodeTasks
-            .where((task) => task.status != DownloadTaskStatus.complete);
+        final active = downloader.episodeTasks.where(
+          (task) => task.status != DownloadTaskStatus.complete,
+        );
         if (active.isEmpty) return '';
         return active
-            .map(
-              (t) =>
-                  '${t.taskId}:${t.status?.index}:${t.progress}',
-            )
+            .map((t) => '${t.taskId}:${t.status?.index}:${t.progress}')
             .join('|');
       },
       builder: (context, signature, _) {
         if (signature.isEmpty) {
-          return SliverToBoxAdapter(child: Center());
+          return const SliverToBoxAdapter(child: SizedBox.shrink());
         }
         final tasks = context
             .read<DownloadState>()
             .episodeTasks
             .where((task) => task.status != DownloadTaskStatus.complete)
             .toList();
-        return tasks.isNotEmpty
-            ? SliverPadding(
-                padding: EdgeInsets.symmetric(vertical: 5.0),
-                sliver: SliverList(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final task = tasks[index];
-                    return ListTile(
+        if (tasks.isEmpty) {
+          return const SliverToBoxAdapter(child: SizedBox.shrink());
+        }
+        return SliverPadding(
+          padding: const EdgeInsets.symmetric(vertical: 4.0),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate((context, index) {
+              final task = tasks[index];
+              final isFailed = task.status == DownloadTaskStatus.failed;
+              final isEnqueued = task.status == DownloadTaskStatus.enqueued;
+              final progress = task.progress ?? -1;
+              final progressValue = !isEnqueued && progress >= 0
+                  ? (progress / 100.0).clamp(0.0, 1.0)
+                  : null;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Material(
+                    color: context.primaryColor,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
+                      ),
                       onTap: () => Navigator.push(
                         context,
                         ScaleRoute(
-                          page: EpisodeDetail(
-                            episodeItem: task.episode,
-                          ),
+                          page: EpisodeDetail(episodeItem: task.episode),
                         ),
                       ),
-                      title: SizedBox(
-                        height: 40,
+                      title: Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.start,
                           children: <Widget>[
                             Expanded(
-                              flex: 5,
                               child: Text(
                                 task.episode!.title!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
+                                style: context.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                             ),
-                            Expanded(
-                              flex: 1,
-                              child:
-                                  task.progress! >= 0 &&
-                                      task.status !=
-                                          DownloadTaskStatus.failed
-                                  ? Container(
-                                      width: 40.0,
-                                      height: 20.0,
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: 2,
-                                      ),
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.all(
-                                          Radius.circular(6),
-                                        ),
-                                        color: Colors.red,
-                                      ),
-                                      child: Text(
-                                        '${task.progress}%',
-                                        textAlign: TextAlign.center,
-                                        maxLines: 1,
-                                        style: TextStyle(color: Colors.white),
-                                      ),
-                                    )
-                                  : Container(height: 40),
-                            ),
+                            if (isFailed || progress >= 0) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  color: isFailed
+                                      ? context.colorScheme.errorContainer
+                                      : context.colorScheme.primaryContainer,
+                                ),
+                                child: Text(
+                                  isFailed
+                                      ? context.s.statusFail
+                                      : '$progress%',
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                    color: isFailed
+                                        ? context.colorScheme.onErrorContainer
+                                        : context
+                                              .colorScheme
+                                              .onPrimaryContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                       subtitle: RepaintBoundary(
-                        child: SizedBox(
-                          height: 2,
-                          child: LinearProgressIndicator(
-                            value: task.progress! / 100,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(2),
+                          child: SizedBox(
+                            height: 3,
+                            child: LinearProgressIndicator(
+                              value: isFailed ? 0.0 : progressValue,
+                              color: isFailed
+                                  ? context.error
+                                  : context.accentColor,
+                              backgroundColor: context.surfaceContainerHighest,
+                            ),
                           ),
                         ),
                       ),
@@ -184,11 +230,18 @@ class _DownloadListState extends State<DownloadList> {
                         ),
                       ),
                       trailing: _downloadButton(task, context),
-                    );
-                  }, childCount: tasks.length),
-                ),
-              )
-            : SliverToBoxAdapter(child: Center());
+                    ),
+                  ),
+                  Divider(
+                    height: 1,
+                    thickness: 0.5,
+                    color: context.outlineVariant.withValues(alpha: 0.4),
+                  ),
+                ],
+              );
+            }, childCount: tasks.length),
+          ),
+        );
       },
     );
   }

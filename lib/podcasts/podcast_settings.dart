@@ -12,6 +12,7 @@ import 'package:webfeed/webfeed.dart';
 
 import '../local_storage/sqflite_localpodcast.dart';
 import '../state/podcast_group.dart';
+import '../type/media_cache.dart';
 import '../type/play_histroy.dart';
 import '../type/podcastlocal.dart';
 import '../util/extension_helper.dart';
@@ -41,10 +42,10 @@ class _PodcastSettingState extends State<PodcastSetting> {
   final _dbHelper = DBHelper();
   MarkStatus _markStatus = MarkStatus.none;
   RefreshCoverStatus _coverStatus = RefreshCoverStatus.none;
-  int? _secondsStart;
-  late bool _markConfirm;
-  late bool _removeConfirm;
-  late bool _showStartTimePicker;
+  int _secondsStart = 0;
+  bool _markConfirm = false;
+  bool _removeConfirm = false;
+  bool _showStartTimePicker = false;
   late Future<bool> _autoDownloadFuture;
   late Future<bool> _neverUpdateFuture;
   late Future<bool> _hideNewMarkFuture;
@@ -53,15 +54,46 @@ class _PodcastSettingState extends State<PodcastSetting> {
   @override
   void initState() {
     super.initState();
-    _secondsStart = 0;
-    _markConfirm = false;
-    _removeConfirm = false;
-    _showStartTimePicker = false;
     final id = widget.podcastLocal!.id;
     _autoDownloadFuture = _getAutoDownload(id);
     _neverUpdateFuture = _getNeverUpdate(id);
     _hideNewMarkFuture = _getHideNewMark(id);
     _skipSecondStartFuture = _getSkipSecondStart(id);
+  }
+
+  Widget _confirmStrip({
+    required VoidCallback onCancel,
+    required VoidCallback onConfirm,
+    required Color confirmColor,
+  }) {
+    final s = context.s;
+    return Container(
+      width: double.infinity,
+      color: context.surfaceContainerHigh,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          TextButton(
+            onPressed: onCancel,
+            child: Text(
+              s.cancel,
+              style: TextStyle(color: context.onSurfaceVariant),
+            ),
+          ),
+          TextButton(
+            onPressed: onConfirm,
+            child: Text(
+              s.confirm,
+              style: TextStyle(
+                color: confirmColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -77,33 +109,29 @@ class _PodcastSettingState extends State<PodcastSetting> {
           future: _autoDownloadFuture,
           initialData: false,
           builder: (context, snapshot) {
+            final value = snapshot.data ?? false;
             return ListTile(
-              onTap: () => _setAutoDownload(!snapshot.data!),
+              onTap: () => _setAutoDownload(!value),
               dense: true,
-              title: Row(
-                children: [
-                  SizedBox(
-                    height: 18,
-                    width: 18,
-                    child: CustomPaint(
-                      painter: DownloadPainter(
-                        color: context.textColor,
-                        fraction: 0,
-                        progressColor: context.accentColor,
-                      ),
-                    ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              leading: SizedBox(
+                height: 20,
+                width: 20,
+                child: CustomPaint(
+                  painter: DownloadPainter(
+                    color: context.onSurfaceVariant,
+                    fraction: 0,
+                    progressColor: context.accentColor,
                   ),
-                  SizedBox(width: 20),
-                  Text(s.autoDownload, style: textStyle),
-                ],
-              ),
-              trailing: Transform.scale(
-                scale: 0.8,
-                child: Switch(
-                  value: snapshot.data!,
-                  onChanged: _setAutoDownload,
                 ),
               ),
+              title: Text(
+                s.autoDownload,
+                style: textStyle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: Switch(value: value, onChanged: _setAutoDownload),
             );
           },
         ),
@@ -111,23 +139,23 @@ class _PodcastSettingState extends State<PodcastSetting> {
           future: _neverUpdateFuture,
           initialData: false,
           builder: (context, snapshot) {
+            final value = snapshot.data ?? false;
             return ListTile(
               dense: true,
-              onTap: () => _setNeverUpdate(!snapshot.data!),
-              title: Row(
-                children: [
-                  Icon(Icons.lock_outlined, size: 18),
-                  SizedBox(width: 20),
-                  Text(s.neverAutoUpdate, style: textStyle),
-                ],
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              onTap: () => _setNeverUpdate(!value),
+              leading: Icon(
+                Icons.lock_outlined,
+                size: 20,
+                color: context.onSurfaceVariant,
               ),
-              trailing: Transform.scale(
-                scale: 0.8,
-                child: Switch(
-                  value: snapshot.data!,
-                  onChanged: _setNeverUpdate,
-                ),
+              title: Text(
+                s.neverAutoUpdate,
+                style: textStyle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
+              trailing: Switch(value: value, onChanged: _setNeverUpdate),
             );
           },
         ),
@@ -135,64 +163,91 @@ class _PodcastSettingState extends State<PodcastSetting> {
           future: _hideNewMarkFuture,
           initialData: false,
           builder: (context, snapshot) {
+            final value = snapshot.data ?? false;
             return ListTile(
               dense: true,
-              onTap: () => _setHideNewMark(!snapshot.data!),
-              title: Row(
-                children: [
-                  Icon(LineIcons.eraser, size: 20),
-                  SizedBox(width: 20),
-                  Text('Always hide new mark', style: textStyle),
-                ],
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              onTap: () => _setHideNewMark(!value),
+              leading: Icon(
+                LineIcons.eraser,
+                size: 20,
+                color: context.onSurfaceVariant,
               ),
-              trailing: Transform.scale(
-                scale: 0.8,
-                child: Switch(
-                  value: snapshot.data!,
-                  onChanged: _setHideNewMark,
-                ),
+              title: Text(
+                'Always hide new mark',
+                style: textStyle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
+              trailing: Switch(value: value, onChanged: _setHideNewMark),
             );
           },
         ),
         FutureBuilder<int?>(
           future: _skipSecondStartFuture,
           initialData: 0,
-          builder: (context, snapshot) => ListTile(
-            onTap: () {
-              _secondsStart = 0;
-              setState(() {
-                _removeConfirm = false;
-                _markConfirm = false;
-                _showStartTimePicker = !_showStartTimePicker;
-              });
-            },
-            dense: true,
-            title: Row(
+          builder: (context, snapshot) {
+            final currentSeconds = snapshot.data ?? 0;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.fast_forward_outlined, size: 18),
-                SizedBox(width: 20),
-                Text(s.skipSecondsAtStart, style: textStyle),
+                ListTile(
+                  onTap: () {
+                    setState(() {
+                      _removeConfirm = false;
+                      _markConfirm = false;
+                      _showStartTimePicker = !_showStartTimePicker;
+                      if (_showStartTimePicker) {
+                        _secondsStart = currentSeconds;
+                      }
+                    });
+                  },
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  leading: Icon(
+                    Icons.fast_forward_outlined,
+                    size: 20,
+                    color: context.onSurfaceVariant,
+                  ),
+                  title: Text(
+                    s.skipSecondsAtStart,
+                    style: textStyle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Text(
+                      currentSeconds.toTime,
+                      style: context.textTheme.bodyMedium?.copyWith(
+                        color: currentSeconds > 0
+                            ? context.accentColor
+                            : context.onSurfaceVariant,
+                        fontWeight: currentSeconds > 0
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  ),
+                ),
+                if (_showStartTimePicker)
+                  _TimePicker(
+                    initialDuration: Duration(seconds: _secondsStart),
+                    onCancel: () {
+                      setState(() => _showStartTimePicker = false);
+                    },
+                    onConfirm: () async {
+                      await _saveSkipSecondsStart(_secondsStart);
+                      if (mounted) {
+                        setState(() => _showStartTimePicker = false);
+                      }
+                    },
+                    onChange: (value) => _secondsStart = value.inSeconds,
+                  ),
               ],
-            ),
-            trailing: Padding(
-              padding: const EdgeInsets.only(right: 10.0),
-              child: Text(snapshot.data!.toTime),
-            ),
-          ),
+            );
+          },
         ),
-        if (_showStartTimePicker)
-          _TimePicker(
-            onCancel: () {
-              _secondsStart = 0;
-              setState(() => _showStartTimePicker = false);
-            },
-            onConfirm: () async {
-              await _saveSkipSecondsStart(_secondsStart);
-              if (mounted) setState(() => _showStartTimePicker = false);
-            },
-            onChange: (value) => _secondsStart = value.inSeconds,
-          ),
         ListTile(
           onTap: () {
             if (_coverStatus != RefreshCoverStatus.start) {
@@ -200,23 +255,32 @@ class _PodcastSettingState extends State<PodcastSetting> {
             }
           },
           dense: true,
-          title: Row(
-            children: [
-              Icon(Icons.refresh, size: 18),
-              SizedBox(width: 20),
-              Text(s.refreshArtwork, style: textStyle),
-            ],
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+          leading: Icon(
+            Icons.refresh_rounded,
+            size: 20,
+            color: context.onSurfaceVariant,
+          ),
+          title: Text(
+            s.refreshArtwork,
+            style: textStyle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
           trailing: Padding(
-            padding: const EdgeInsets.only(right: 15.0),
+            padding: const EdgeInsets.only(right: 4),
             child: SizedBox(
               height: 20,
               width: 20,
-              child: _getRefreshStatusIcon(_coverStatus),
+              child: Center(child: _getRefreshStatusIcon(_coverStatus)),
             ),
           ),
         ),
-        Divider(height: 1),
+        Divider(
+          height: 1,
+          thickness: 1,
+          color: context.outlineVariant.withValues(alpha: 0.4),
+        ),
         ListTile(
           onTap: () {
             setState(() {
@@ -226,70 +290,48 @@ class _PodcastSettingState extends State<PodcastSetting> {
             });
           },
           dense: true,
-          title: Row(
-            children: [
-              SizedBox(
-                height: 18,
-                width: 18,
-                child: CustomPaint(
-                  painter: ListenedAllPainter(context.accentColor, stroke: 2),
-                ),
-              ),
-              SizedBox(width: 20),
-              Text(
-                s.menuMarkAllListened,
-                style: textStyle.copyWith(
-                  color: context.accentColor,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+          leading: SizedBox(
+            height: 20,
+            width: 20,
+            child: CustomPaint(
+              painter: ListenedAllPainter(context.accentColor, stroke: 2),
+            ),
+          ),
+          title: Text(
+            s.menuMarkAllListened,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: textStyle.copyWith(
+              color: context.accentColor,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           trailing: Padding(
-            padding: const EdgeInsets.only(right: 10.0),
+            padding: const EdgeInsets.only(right: 4),
             child: SizedBox(
               height: 20,
               width: 20,
-              child: _markStatus == MarkStatus.none
-                  ? Center()
-                  : _markStatus == MarkStatus.start
-                  ? CircularProgressIndicator(strokeWidth: 2)
-                  : Icon(Icons.done),
+              child: Center(
+                child: _markStatus == MarkStatus.none
+                    ? const SizedBox.shrink()
+                    : _markStatus == MarkStatus.start
+                    ? const CircularProgressIndicator(strokeWidth: 2)
+                    : Icon(Icons.done, size: 20, color: context.accentColor),
+              ),
             ),
           ),
         ),
         if (_markConfirm)
-          Container(
-            width: double.infinity,
-            color: context.primaryColorDark,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                TextButton(
-                  onPressed: () => setState(() {
-                    _markConfirm = false;
-                  }),
-                  child: Text(
-                    s.cancel,
-                    style: TextStyle(color: Colors.grey[600]),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    if (_markStatus != MarkStatus.start) {
-                      _markListened(widget.podcastLocal!.id);
-                    }
-                    setState(() {
-                      _markConfirm = false;
-                    });
-                  },
-                  child: Text(
-                    s.confirm,
-                    style: TextStyle(color: context.error),
-                  ),
-                ),
-              ],
-            ),
+          _confirmStrip(
+            onCancel: () => setState(() => _markConfirm = false),
+            onConfirm: () {
+              if (_markStatus != MarkStatus.start) {
+                _markListened(widget.podcastLocal!.id);
+              }
+              setState(() => _markConfirm = false);
+            },
+            confirmColor: context.accentColor,
           ),
         ListTile(
           onTap: () {
@@ -300,45 +342,29 @@ class _PodcastSettingState extends State<PodcastSetting> {
             });
           },
           dense: true,
-          title: Row(
-            children: [
-              Icon(Icons.delete_outlined, color: Colors.red, size: 18),
-              SizedBox(width: 20),
-              Text(
-                s.remove,
-                style: textStyle.copyWith(
-                  color: Colors.red,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+          leading: Icon(Icons.delete_outlined, color: context.error, size: 20),
+          title: Text(
+            s.remove,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: textStyle.copyWith(
+              color: context.error,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
         if (_removeConfirm)
-          Container(
-            width: double.infinity,
-            color: context.primaryColorDark,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                TextButton(
-                  onPressed: () => setState(() {
-                    _removeConfirm = false;
-                  }),
-                  child: Text(
-                    s.cancel,
-                    style: TextStyle(color: Colors.grey[600]),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () async {
-                    await groupList.removePodcast(widget.podcastLocal!);
-                    Navigator.of(context).pop();
-                  },
-                  child: Text(s.confirm, style: TextStyle(color: Colors.red)),
-                ),
-              ],
-            ),
+          _confirmStrip(
+            onCancel: () => setState(() => _removeConfirm = false),
+            onConfirm: () async {
+              final navigator = Navigator.of(context);
+              await groupList.removePodcast(widget.podcastLocal!);
+              if (mounted) {
+                navigator.pop();
+              }
+            },
+            confirmColor: context.error,
           ),
       ],
     );
@@ -371,25 +397,25 @@ class _PodcastSettingState extends State<PodcastSetting> {
     }
   }
 
-  Future<void> _saveSkipSecondsStart(int? seconds) async {
+  Future<void> _saveSkipSecondsStart(int seconds) async {
     await _dbHelper.saveSkipSecondsStart(widget.podcastLocal!.id, seconds);
     _skipSecondStartFuture = _getSkipSecondStart(widget.podcastLocal!.id);
   }
 
   Future<bool> _getAutoDownload(String? id) async {
-    return await _dbHelper.getAutoDownload(id);
+    return _dbHelper.getAutoDownload(id);
   }
 
   Future<bool> _getNeverUpdate(String? id) async {
-    return await _dbHelper.getNeverUpdate(id);
+    return _dbHelper.getNeverUpdate(id);
   }
 
   Future<bool> _getHideNewMark(String? id) async {
-    return await _dbHelper.getHideNewMark(id);
+    return _dbHelper.getHideNewMark(id);
   }
 
   Future<int?> _getSkipSecondStart(String? id) async {
-    return await _dbHelper.getSkipSecondsStart(id);
+    return _dbHelper.getSkipSecondsStart(id);
   }
 
   Future<void> _markListened(String? podcastId) async {
@@ -415,20 +441,20 @@ class _PodcastSettingState extends State<PodcastSetting> {
 
   Future<void> _refreshArtWork() async {
     setState(() => _coverStatus = RefreshCoverStatus.start);
-    var options = BaseOptions(
+    final options = BaseOptions(
       connectTimeout: const Duration(seconds: 30),
       receiveTimeout: const Duration(seconds: 90),
     );
-    var dir = await getApplicationDocumentsDirectory();
-    var filePath = "${dir.path}/${widget.podcastLocal!.id}.png";
-    var dio = Dio(options);
+    final dir = await getApplicationDocumentsDirectory();
+    final filePath = "${dir.path}/${widget.podcastLocal!.id}.png";
+    final dio = Dio(options);
     String? imageUrl;
 
     try {
-      var response = await dio.get(widget.podcastLocal!.rssUrl);
+      final response = await dio.get(widget.podcastLocal!.rssUrl);
       try {
-        var p = RssFeed.parse(response.data);
-        imageUrl = p.itunes!.image!.href ?? p.image!.url;
+        final p = RssFeed.parse(response.data);
+        imageUrl = p.itunes?.image?.href ?? p.image?.url;
       } catch (e) {
         developer.log(e.toString());
         if (mounted) setState(() => _coverStatus = RefreshCoverStatus.error);
@@ -439,7 +465,7 @@ class _PodcastSettingState extends State<PodcastSetting> {
     }
     if (imageUrl != null && imageUrl.contains('http')) {
       try {
-        var imageResponse = await dio.get<List<int>>(
+        final imageResponse = await dio.get<List<int>>(
           imageUrl,
           options: Options(responseType: ResponseType.bytes),
         );
@@ -454,7 +480,8 @@ class _PodcastSettingState extends State<PodcastSetting> {
         final file = File(filePath);
         await file.writeAsBytes(pngBytes);
         await FileImage(file).evict();
-        _dbHelper.updatePodcastImage(
+        invalidateLocalFileExistsCache(filePath);
+        await _dbHelper.updatePodcastImage(
           id: widget.podcastLocal!.id,
           filePath: filePath,
         );
@@ -473,19 +500,25 @@ class _PodcastSettingState extends State<PodcastSetting> {
   Widget _getRefreshStatusIcon(RefreshCoverStatus status) {
     switch (status) {
       case RefreshCoverStatus.none:
-        return Center();
+        return const SizedBox.shrink();
       case RefreshCoverStatus.start:
-        return CircularProgressIndicator(strokeWidth: 2);
+        return const CircularProgressIndicator(strokeWidth: 2);
       case RefreshCoverStatus.complete:
-        return Icon(Icons.done);
+        return Icon(Icons.done, size: 20, color: context.accentColor);
       case RefreshCoverStatus.error:
-        return Icon(Icons.refresh, color: Colors.red);
+        return Icon(Icons.refresh, size: 20, color: context.error);
     }
   }
 }
 
 class _TimePicker extends StatelessWidget {
-  const _TimePicker({this.onConfirm, this.onCancel, this.onChange});
+  const _TimePicker({
+    this.initialDuration = Duration.zero,
+    this.onConfirm,
+    this.onCancel,
+    this.onChange,
+  });
+  final Duration initialDuration;
   final VoidCallback? onConfirm;
   final VoidCallback? onCancel;
   final ValueChanged<Duration>? onChange;
@@ -494,11 +527,11 @@ class _TimePicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.s;
     return Container(
-      color: context.primaryColorDark,
+      color: context.surfaceContainerHigh,
+      padding: const EdgeInsets.only(top: 12, bottom: 6),
       child: Column(
         children: [
-          SizedBox(height: 10),
-          DurationPicker(onChange: onChange),
+          DurationPicker(duration: initialDuration, onChange: onChange),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
@@ -506,17 +539,17 @@ class _TimePicker extends StatelessWidget {
                 onPressed: onCancel,
                 child: Text(
                   s.cancel,
-                  style: TextStyle(color: Colors.grey[600]),
+                  style: TextStyle(color: context.onSurfaceVariant),
                 ),
               ),
               TextButton(
-                style: TextButton.styleFrom(
-                  surfaceTintColor: context.priamryContainer,
-                ),
                 onPressed: onConfirm,
                 child: Text(
                   s.confirm,
-                  style: TextStyle(color: context.accentColor),
+                  style: TextStyle(
+                    color: context.accentColor,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],

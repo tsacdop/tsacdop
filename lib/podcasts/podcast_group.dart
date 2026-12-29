@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:provider/provider.dart';
 
-import '../local_storage/sqflite_localpodcast.dart';
 import '../state/podcast_group.dart';
 import '../type/podcastlocal.dart';
 import '../util/extension_helper.dart';
-import '../widgets/duraiton_picker.dart';
 import '../widgets/general_dialog.dart';
 import '../widgets/image_cache_helper.dart';
 import 'podcast_settings.dart';
@@ -30,475 +27,336 @@ class _PodcastGroupListState extends State<PodcastGroupList> {
   @override
   void didUpdateWidget(PodcastGroupList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.group != widget.group) setState(() => _group = widget.group);
+    if (oldWidget.group != widget.group) {
+      setState(() => _group = widget.group);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return _group!.podcastList.isEmpty
-        ? Container(color: context.primaryColor)
-        : Container(
+    final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
+    final podcasts = _group?.podcasts ?? const <PodcastLocal>[];
+    if (_group == null || podcasts.isEmpty) {
+      return ColoredBox(
+        color: context.background,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.podcasts_rounded,
+                  size: 48,
+                  color: context.onSurfaceVariant.withValues(alpha: 0.45),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  context.s.noPodcastGroup,
+                  textAlign: TextAlign.center,
+                  style: context.textTheme.bodyMedium?.copyWith(
+                    color: context.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return ColoredBox(
+      color: context.background,
+      child: ReorderableListView.builder(
+        buildDefaultDragHandles: false,
+        padding: EdgeInsets.only(bottom: 96 + bottomPadding),
+        proxyDecorator: (child, index, animation) {
+          return Material(
+            elevation: 6,
             color: context.primaryColor,
-            child: ReorderableListView.builder(
-              onReorderItem: (oldIndex, newIndex) {
-                setState(() {
-                  _group!.reorderGroup(oldIndex, newIndex);
-                });
-                context.read<GroupList>().addToOrderChanged(_group);
-              },
-              itemCount: _group!.podcasts.length,
-              itemBuilder: (context, index) {
-                final podcastLocal = _group!.podcasts[index];
-                return Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).primaryColor,
-                  ),
-                  key: ObjectKey(podcastLocal.title),
-                  child: _PodcastCard(
-                    podcastLocal: podcastLocal,
-                    group: _group,
-                  ),
-                );
-              },
+            shadowColor: Colors.black26,
+            child: child,
+          );
+        },
+        onReorderItem: (oldIndex, newIndex) {
+          setState(() {
+            _group!.reorderGroup(oldIndex, newIndex);
+          });
+          context.read<GroupList>().addToOrderChanged(_group);
+        },
+        itemCount: podcasts.length,
+        itemBuilder: (context, index) {
+          final podcastLocal = podcasts[index];
+          return ColoredBox(
+            key: ValueKey(podcastLocal.id ?? podcastLocal.rssUrl),
+            color: context.primaryColor,
+            child: _PodcastCard(
+              podcastLocal: podcastLocal,
+              group: _group,
+              index: index,
             ),
           );
+        },
+      ),
+    );
   }
 }
 
 class _PodcastCard extends StatefulWidget {
   final PodcastLocal? podcastLocal;
   final PodcastGroup? group;
-  const _PodcastCard({this.podcastLocal, this.group});
+  final int index;
+  const _PodcastCard({
+    this.podcastLocal,
+    this.group,
+    required this.index,
+  });
   @override
   __PodcastCardState createState() => __PodcastCardState();
 }
 
-class __PodcastCardState extends State<_PodcastCard>
-    with SingleTickerProviderStateMixin {
-  late bool _addGroup;
+class __PodcastCardState extends State<_PodcastCard> {
+  bool _addGroup = false;
   late List<PodcastGroup?> _selectedGroups;
-  late List<PodcastGroup?> _belongGroups;
-  late AnimationController _controller;
-  late Animation _animation;
-  double? _value;
-  int? _seconds;
-  int? _skipSeconds;
+  List<PodcastGroup?> _belongGroups = const [];
 
   @override
   void initState() {
     super.initState();
-    _addGroup = false;
-    _selectedGroups = [widget.group];
-    _value = 0;
-    _seconds = 0;
-    _controller = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: 300),
+    _belongGroups = context.read<GroupList>().getPodcastGroup(
+      widget.podcastLocal!.id,
     );
-    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        if (mounted) {
-          setState(() {
-            _value = _animation.value;
-          });
-        }
-      });
+    _selectedGroups = List<PodcastGroup?>.from(_belongGroups);
   }
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
+  void _toggleGroupEditor() {
+    setState(() {
+      _addGroup = !_addGroup;
+      if (_addGroup) {
+        _selectedGroups = List<PodcastGroup?>.from(_belongGroups);
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = widget.podcastLocal!.backgroudColor(context);
     final s = context.s;
     final groupList = context.read<GroupList>();
     return Selector<GroupList, String>(
       selector: (_, gl) => gl
           .getPodcastGroup(widget.podcastLocal!.id)
-          .map((g) => g?.name ?? '')
+          .map((g) => '${g?.id ?? ''}:${g?.name ?? ''}')
           .join('|'),
       builder: (context, _, _) {
         _belongGroups = groupList.getPodcastGroup(widget.podcastLocal!.id);
         return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => setState(() => _addGroup = !_addGroup),
-            child: SizedBox(
-              height: 100,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.start,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(Icons.unfold_more, color: c),
-                  SizedBox(width: 5),
-                  CircleAvatar(
-                    radius: 25,
-                    backgroundImage: resizedPodcastAvatar(
-                      widget.podcastLocal!,
-                      50,
-                      context,
-                    ),
-                  ),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          widget.podcastLocal!.title!,
-                          maxLines: 2,
-                          overflow: TextOverflow.fade,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _toggleGroupEditor,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      ReorderableDragStartListener(
+                        index: widget.index,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                          child: Icon(
+                            Icons.drag_handle_rounded,
+                            color: context.onSurfaceVariant,
+                            size: 22,
                           ),
                         ),
-                        Row(
-                          children: _belongGroups.map((group) {
-                            return Container(
-                              padding: EdgeInsets.only(right: 5.0),
-                              child: Text(group!.name!),
+                      ),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Image(
+                            image: resizedPodcastAvatar(
+                              widget.podcastLocal!,
+                              48,
+                              context,
+                            ),
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              widget.podcastLocal!.title ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (_belongGroups.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: _belongGroups.map((group) {
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: context.surfaceContainerHigh,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      group?.name ?? '',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: context.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: context.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          _addGroup ? Icons.expand_less_rounded : Icons.add,
+                          color: _addGroup
+                              ? context.accentColor
+                              : context.onSurfaceVariant,
+                        ),
+                        tooltip: s.groups(1),
+                        onPressed: _toggleGroupEditor,
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          Icons.more_vert,
+                          color: context.onSurfaceVariant,
+                        ),
+                        tooltip: s.menu,
+                        onPressed: () =>
+                            generalSheet(
+                              context,
+                              title: widget.podcastLocal!.title,
+                              child: PodcastSetting(
+                                podcastLocal: widget.podcastLocal,
+                              ),
+                            ).then((value) {
+                              if (mounted) setState(() {});
+                            }),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (_addGroup)
+              Container(
+                width: double.infinity,
+                color: context.surfaceContainerLow,
+                padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: groupList.groups.map<Widget>((group) {
+                          final isSelected = _selectedGroups.contains(group);
+                          return FilterChip(
+                            key: ValueKey<String>(group!.id),
+                            label: Text(group.name ?? ''),
+                            selected: isSelected,
+                            onSelected: (value) {
+                              setState(() {
+                                if (!value) {
+                                  _selectedGroups.remove(group);
+                                } else if (!_selectedGroups.contains(group)) {
+                                  _selectedGroups.add(group);
+                                }
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        IconButton(
+                          icon: Icon(
+                            Icons.close_rounded,
+                            color: context.onSurfaceVariant,
+                          ),
+                          tooltip: s.cancel,
+                          onPressed: () => setState(() {
+                            _addGroup = false;
+                            _selectedGroups = List<PodcastGroup?>.from(
+                              _belongGroups,
                             );
-                          }).toList(),
+                          }),
+                        ),
+                        IconButton(
+                          icon: Icon(
+                            Icons.check_rounded,
+                            color: context.accentColor,
+                          ),
+                          tooltip: s.confirm,
+                          onPressed: () async {
+                            if (_selectedGroups.isNotEmpty) {
+                              final updated = List<PodcastGroup?>.from(
+                                _selectedGroups,
+                              );
+                              setState(() {
+                                _addGroup = false;
+                              });
+                              await groupList.changeGroup(
+                                widget.podcastLocal!,
+                                updated,
+                              );
+                              Fluttertoast.showToast(
+                                msg: s.toastSettingSaved,
+                                gravity: ToastGravity.BOTTOM,
+                              );
+                            } else {
+                              Fluttertoast.showToast(
+                                msg: s.toastOneGroup,
+                                gravity: ToastGravity.BOTTOM,
+                              );
+                            }
+                          },
                         ),
                       ],
                     ),
-                  ),
-                  IconButton(
-                    icon: Icon(Icons.add),
-                    splashRadius: 20,
-                    tooltip: s.menu,
-                    onPressed: () => setState(() => _addGroup = !_addGroup),
-                  ),
-                  IconButton(
-                    icon: Icon(Icons.more_vert),
-                    splashRadius: 20,
-                    tooltip: s.menu,
-                    onPressed: () =>
-                        generalSheet(
-                          context,
-                          title: widget.podcastLocal!.title,
-                          child: PodcastSetting(
-                            podcastLocal: widget.podcastLocal,
-                          ),
-                        ).then((value) {
-                          if (mounted) setState(() {});
-                        }),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        !_addGroup
-            ? Center()
-            : Container(
-                child: Container(
-                  decoration: BoxDecoration(color: context.background),
-                  // border: Border(
-                  //     bottom: BorderSide(
-                  //         color: Theme.of(context).primaryColorDark),
-                  //     top: BorderSide(
-                  //         color: Theme.of(context).primaryColorDark))),
-                  height: 50,
-                  child: _addGroup
-                      ? Row(
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          children: <Widget>[
-                            Expanded(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: groupList.groups.map<Widget>((
-                                    group,
-                                  ) {
-                                    return Container(
-                                      padding: EdgeInsets.only(left: 5.0),
-                                      child: FilterChip(
-                                        key: ValueKey<String>(group!.id),
-                                        label: Text(group.name!),
-                                        selected: _selectedGroups.contains(
-                                          group,
-                                        ),
-                                        onSelected: (value) {
-                                          setState(() {
-                                            if (!value) {
-                                              _selectedGroups.remove(group);
-                                            } else {
-                                              _selectedGroups.add(group);
-                                            }
-                                          });
-                                        },
-                                      ),
-                                    );
-                                  }).toList(),
-                                ),
-                              ),
-                            ),
-                            Material(
-                              color: Colors.transparent,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  IconButton(
-                                    icon: Icon(Icons.clear),
-                                    splashRadius: 20,
-                                    onPressed: () => setState(() {
-                                      _addGroup = false;
-                                    }),
-                                  ),
-                                  IconButton(
-                                    icon: Icon(Icons.done),
-                                    splashRadius: 20,
-                                    onPressed: () async {
-                                      if (_selectedGroups.isNotEmpty) {
-                                        setState(() {
-                                          _addGroup = false;
-                                        });
-                                        await groupList.changeGroup(
-                                          widget.podcastLocal!,
-                                          _selectedGroups,
-                                        );
-                                        Fluttertoast.showToast(
-                                          msg: s.toastSettingSaved,
-                                          gravity: ToastGravity.BOTTOM,
-                                        );
-                                      } else {
-                                        Fluttertoast.showToast(
-                                          msg: s.toastOneGroup,
-                                          gravity: ToastGravity.BOTTOM,
-                                        );
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        )
-                      : Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: <Widget>[
-                            _buttonOnMenu(
-                              icon: Icon(
-                                Icons.add,
-                                size: _value == 0 ? 1 : 20 * _value!,
-                              ),
-                              onTap: () {
-                                setState(() {
-                                  _addGroup = true;
-                                });
-                              },
-                              tooltip: s.groups(0),
-                            ),
-                            FutureBuilder<bool>(
-                              future: _getAutoDownload(widget.podcastLocal!.id),
-                              initialData: false,
-                              builder: (context, snapshot) {
-                                return _buttonOnMenu(
-                                  icon: Container(
-                                    height: _value == 0 ? 1 : 20 * _value!,
-                                    width: _value == 0 ? 1 : 20 * _value!,
-                                    decoration: BoxDecoration(
-                                      border: snapshot.data!
-                                          ? Border.all(
-                                              width: 1,
-                                              color: snapshot.data!
-                                                  ? context.accentColor
-                                                  : context
-                                                        .textTheme
-                                                        .titleMedium!
-                                                        .color!,
-                                            )
-                                          : null,
-                                      shape: BoxShape.circle,
-                                      color: snapshot.data!
-                                          ? context.accentColor
-                                          : null,
-                                    ),
-                                    child: Icon(
-                                      Icons.file_download,
-                                      size: _value! * 15,
-                                      color: snapshot.data!
-                                          ? Colors.white
-                                          : null,
-                                    ),
-                                  ),
-                                  tooltip: s.autoDownload,
-                                  onTap: () async {
-                                    await _setAutoDownload(
-                                      widget.podcastLocal!.id,
-                                      !snapshot.data!,
-                                    );
-                                    setState(() {});
-                                  },
-                                );
-                              },
-                            ),
-                            FutureBuilder<int?>(
-                              future: _getSkipSecond(widget.podcastLocal!.id),
-                              initialData: 0,
-                              builder: (context, snapshot) {
-                                return _buttonOnMenu(
-                                  icon: Icon(
-                                    Icons.fast_forward,
-                                    size: _value == 0 ? 1 : 20 * _value!,
-                                  ),
-                                  tooltip:
-                                      'Skip${snapshot.data == 0 ? '' : snapshot.data!.toTime}',
-                                  onTap: () {
-                                    generalDialog(
-                                      context,
-                                      title: Text(
-                                        s.skipSecondsAtStart,
-                                        maxLines: 2,
-                                      ),
-                                      content: DurationPicker(
-                                        duration: Duration(
-                                          seconds: _skipSeconds ?? 0,
-                                        ),
-                                        onChange: (value) =>
-                                            _seconds = value.inSeconds,
-                                      ),
-                                      actions: <Widget>[
-                                        TextButton(
-                                          onPressed: () {
-                                            Navigator.of(context).pop();
-                                            _seconds = 0;
-                                          },
-                                          child: Text(
-                                            s.cancel,
-                                            style: TextStyle(
-                                              color: Colors.grey[600],
-                                            ),
-                                          ),
-                                        ),
-                                        TextButton(
-                                          onPressed: () {
-                                            Navigator.of(context).pop();
-                                            _saveSkipSeconds(
-                                              widget.podcastLocal!.id,
-                                              _seconds,
-                                            );
-                                          },
-                                          child: Text(
-                                            s.confirm,
-                                            style: TextStyle(
-                                              color: context.accentColor,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    );
-                                  },
-                                );
-                              },
-                            ),
-                            _buttonOnMenu(
-                              icon: Icon(
-                                Icons.delete,
-                                color: Colors.red,
-                                size: _value == 0 ? 1 : 20 * _value!,
-                              ),
-                              tooltip: s.remove,
-                              onTap: () {
-                                generalDialog(
-                                  context,
-                                  title: Text(s.removeConfirm),
-                                  content: Text(s.removePodcastDes),
-                                  actions: <Widget>[
-                                    TextButton(
-                                      onPressed: () =>
-                                          Navigator.of(context).pop(),
-                                      child: Text(
-                                        s.cancel,
-                                        style: TextStyle(
-                                          color: Colors.grey[600],
-                                        ),
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () {
-                                        groupList.removePodcast(
-                                          widget.podcastLocal!,
-                                        );
-                                        Navigator.of(context).pop();
-                                      },
-                                      child: Text(
-                                        s.confirm,
-                                        style: TextStyle(color: Colors.red),
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              },
-                            ),
-                          ],
-                        ),
+                  ],
                 ),
               ),
-        Divider(height: 1),
-      ],
-    );
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: context.outlineVariant.withValues(alpha: 0.4),
+            ),
+          ],
+        );
       },
     );
-  }
-
-  Widget _buttonOnMenu({
-    required Widget icon,
-    VoidCallback? onTap,
-    required String tooltip,
-  }) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onTap,
-      child: Container(
-        height: 50.0,
-        padding: EdgeInsets.symmetric(horizontal: 5.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(child: icon),
-            Text(tooltip, style: context.textTheme.titleSmall),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Future<int?> _getSkipSecond(String? id) async {
-    final dbHelper = DBHelper();
-    final seconds = await dbHelper.getSkipSecondsStart(id);
-    _skipSeconds = seconds;
-    return seconds;
-  }
-
-  Future<void> _saveSkipSeconds(String? id, int? seconds) async {
-    final dbHelper = DBHelper();
-    await dbHelper.saveSkipSecondsStart(id, seconds);
-  }
-
-  Future<void> _setAutoDownload(String? id, bool boo) async {
-    final dbHelper = DBHelper();
-    await dbHelper.saveAutoDownload(id, boo: boo);
-  }
-
-  Future<bool> _getAutoDownload(String? id) async {
-    final dbHelper = DBHelper();
-    return await dbHelper.getAutoDownload(id);
   }
 }
 
@@ -510,114 +368,125 @@ class RenameGroup extends StatefulWidget {
 }
 
 class _RenameGroupState extends State<RenameGroup> {
-  TextEditingController? _controller;
-  String? _newName;
-  int? _error;
+  late final TextEditingController _controller;
+  late String _newName;
+  int _error = 0;
 
   @override
   void initState() {
     super.initState();
-    _error = 0;
-    _controller = TextEditingController(text: widget.group!.name);
+    _newName = widget.group?.name ?? '';
+    _controller = TextEditingController(text: _newName);
   }
 
   @override
   void dispose() {
-    _controller!.dispose();
+    _controller.dispose();
     super.dispose();
+  }
+
+  void _submit(GroupList groupList) {
+    final trimmed = _newName.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _error = 2);
+      return;
+    }
+    if (trimmed == widget.group!.name) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final existingNames = groupList.groups.map((e) => e?.name).toList();
+    if (existingNames.contains(trimmed)) {
+      setState(() => _error = 1);
+      return;
+    }
+    final newGroup = PodcastGroup(
+      trimmed,
+      color: widget.group!.color,
+      id: widget.group!.id,
+      podcastList: widget.group!.podcastList,
+    );
+    groupList.updateGroup(newGroup);
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    var groupList = Provider.of<GroupList>(context, listen: false);
-    List list = groupList.groups.map((e) => e!.name).toList();
+    final groupList = Provider.of<GroupList>(context, listen: false);
     final s = context.s;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor:
-            Theme.of(context).brightness == Brightness.light
-            ? Color.fromRGBO(113, 113, 113, 1)
-            : Color.fromRGBO(5, 5, 5, 1),
+    return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(18)),
       ),
-      child: AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: const BorderRadius.all(Radius.circular(20)),
-        ),
-        elevation: 1,
-        contentPadding: EdgeInsets.symmetric(horizontal: 20),
-        titlePadding: EdgeInsets.all(20),
-        actionsPadding: EdgeInsets.zero,
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(s.cancel, style: TextStyle(color: Colors.grey[600])),
+      elevation: 2,
+      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            s.cancel,
+            style: TextStyle(color: context.onSurfaceVariant),
           ),
-          TextButton(
-            onPressed: () async {
-              if (list.contains(_newName)) {
-                setState(() => _error = 1);
-              } else {
-                final newGroup = PodcastGroup(
-                  _newName,
-                  color: widget.group!.color,
-                  id: widget.group!.id,
-                  podcastList: widget.group!.podcastList,
-                );
-                groupList.updateGroup(newGroup);
-                Navigator.of(context).pop();
-              }
-            },
-            child: Text(
-              s.confirm,
-              style: TextStyle(color: context.accentColor),
-            ),
-          ),
-        ],
-        title: SizedBox(
-          width: context.width - 160,
-          child: Text(s.editGroupName),
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            TextField(
-              decoration: InputDecoration(
-                contentPadding: EdgeInsets.symmetric(horizontal: 10),
-                hintStyle: TextStyle(fontSize: 18),
-                filled: true,
-                focusedBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(
-                    color: context.accentColor,
-                    width: 2.0,
-                  ),
-                ),
-                enabledBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(
-                    color: context.accentColor,
-                    width: 2.0,
-                  ),
+        TextButton(
+          onPressed: () => _submit(groupList),
+          child: Text(
+            s.confirm,
+            style: TextStyle(color: context.accentColor),
+          ),
+        ),
+      ],
+      title: SizedBox(
+        width: context.width - 160,
+        child: Text(s.editGroupName),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          TextField(
+            decoration: InputDecoration(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              filled: true,
+              focusedBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: context.accentColor, width: 2.0),
+              ),
+              enabledBorder: UnderlineInputBorder(
+                borderSide: BorderSide(
+                  color: context.outlineVariant,
+                  width: 1.5,
                 ),
               ),
-              cursorRadius: Radius.circular(2),
-              autofocus: true,
-              maxLines: 1,
-              controller: _controller,
-              onChanged: (value) {
-                _newName = value;
-              },
             ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: (_error == 1)
-                  ? Text(
-                      s.groupExisted,
-                      style: TextStyle(color: Colors.red[400]),
-                    )
-                  : Center(),
+            cursorRadius: const Radius.circular(2),
+            autofocus: true,
+            maxLines: 1,
+            textInputAction: TextInputAction.done,
+            controller: _controller,
+            onChanged: (value) {
+              _newName = value;
+              if (_error != 0) {
+                setState(() => _error = 0);
+              }
+            },
+            onSubmitted: (_) => _submit(groupList),
+          ),
+          if (_error != 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                _error == 1 ? s.groupExisted : s.playlistNameEmpty,
+                style: context.textTheme.bodySmall?.copyWith(
+                  color: context.error,
+                ),
+              ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

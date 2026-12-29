@@ -6,8 +6,8 @@ import 'package:line_icons/line_icons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
-import '../local_storage/sqflite_localpodcast.dart';
 import '../local_storage/download_storage.dart';
+import '../local_storage/sqflite_localpodcast.dart';
 import '../state/download_state.dart';
 import '../type/episodebrief.dart';
 import '../util/extension_helper.dart';
@@ -17,30 +17,48 @@ class DownloadsManage extends StatefulWidget {
   const DownloadsManage({super.key});
 
   @override
-  _DownloadsManageState createState() => _DownloadsManageState();
+  State<DownloadsManage> createState() => _DownloadsManageState();
 }
 
 class _DownloadsManageState extends State<DownloadsManage> {
-  //Downloaded size
-  late int _size;
-  int? _mode;
-  //Downloaded files
-  late int _fileNum;
-  late bool _clearing;
-  bool? _onlyListened;
-  late List<EpisodeBrief> _selectedList;
+  final DBHelper _dbHelper = DBHelper();
+
+  int _size = 0;
+  int _mode = 0;
+  int _fileNum = 0;
+  bool _clearing = false;
+  bool _onlyListened = false;
+  final Set<String> _selectedUrls = <String>{};
   int _storageScan = 0;
 
-  Future<List<EpisodeBrief>> _getDownloadedEpisode(int? mode) async {
-    var episodes = <EpisodeBrief>[];
-    var dbHelper = DBHelper();
-    episodes = await dbHelper.getDownloadedEpisode(mode);
-    return episodes;
+  late Future<({List<EpisodeBrief> episodes, Map<String, int> listened})>
+  _episodesFuture;
+  List<EpisodeBrief> _cachedEpisodes = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _episodesFuture = _loadEpisodes(_mode);
+    _getStorageSize();
   }
 
-  Future<int> _isListened(EpisodeBrief episode) async {
-    var dbHelper = DBHelper();
-    return await dbHelper.isListened(episode.enclosureUrl);
+  Future<({List<EpisodeBrief> episodes, Map<String, int> listened})>
+  _loadEpisodes(int mode) async {
+    final episodes = await _dbHelper.getDownloadedEpisode(mode);
+    final listened = <String, int>{};
+    await Future.wait(
+      episodes.map((ep) async {
+        listened[ep.enclosureUrl] = await _dbHelper.isListened(ep.enclosureUrl);
+      }),
+    );
+    _cachedEpisodes = episodes;
+    return (episodes: episodes, listened: listened);
+  }
+
+  void _reloadEpisodes() {
+    setState(() {
+      _episodesFuture = _loadEpisodes(_mode);
+    });
   }
 
   Future<void> _getStorageSize() async {
@@ -56,14 +74,17 @@ class _DownloadsManageState extends State<DownloadsManage> {
   }
 
   Future<void> _delSelectedEpisodes() async {
-    if (_clearing) return;
+    if (_clearing || _selectedUrls.isEmpty) return;
     setState(() => _clearing = true);
     final downloader = Provider.of<DownloadState>(context, listen: false);
+    final toDelete = _cachedEpisodes
+        .where((e) => _selectedUrls.contains(e.enclosureUrl))
+        .toList();
     try {
-      for (final episode in _selectedList.toList()) {
+      for (final episode in toDelete) {
         await downloader.delTask(episode);
         if (!mounted) return;
-        setState(() => _selectedList.remove(episode));
+        setState(() => _selectedUrls.remove(episode.enclosureUrl));
       }
     } catch (_) {
       if (mounted) {
@@ -74,403 +95,445 @@ class _DownloadsManageState extends State<DownloadsManage> {
         );
       }
     } finally {
-      if (mounted) setState(() => _clearing = false);
+      if (mounted) {
+        setState(() {
+          _clearing = false;
+          _episodesFuture = _loadEpisodes(_mode);
+        });
+      }
       await _getStorageSize();
     }
   }
 
   String _downloadDateToString(
     BuildContext context, {
-    required int downloadDate,
+    int? downloadDate,
     int? pubDate,
   }) {
     final s = context.s;
-    var date = DateTime.fromMillisecondsSinceEpoch(downloadDate);
-    var diffrence = DateTime.now().toUtc().difference(date);
-    if (diffrence.inHours < 24) {
-      return s.hoursAgo(diffrence.inHours);
-    } else if (diffrence.inDays < 7) {
-      return s.daysAgo(diffrence.inDays);
+    final timestamp = (downloadDate != null && downloadDate > 0)
+        ? downloadDate
+        : (pubDate ?? 0);
+    if (timestamp <= 0) return '';
+    final date = DateTime.fromMillisecondsSinceEpoch(timestamp, isUtc: true);
+    final difference = DateTime.now().toUtc().difference(date);
+    if (difference.inHours < 24) {
+      return s.hoursAgo(difference.inHours.clamp(0, 23));
+    } else if (difference.inDays < 7) {
+      return s.daysAgo(difference.inDays);
     } else {
-      return DateFormat.yMMMd().format(
-        DateTime.fromMillisecondsSinceEpoch(pubDate!, isUtc: true).toLocal(),
-      );
+      return DateFormat.yMMMd().format(date.toLocal());
     }
   }
 
-  int sumSelected() {
+  int _sumSelectedBytes() {
+    if (_selectedUrls.isEmpty) return 0;
     var sum = 0;
-    if (_selectedList.isEmpty) {
-      return sum;
-    } else {
-      for (var episode in _selectedList) {
-        sum += episode.enclosureLength!;
+    for (final episode in _cachedEpisodes) {
+      if (_selectedUrls.contains(episode.enclosureUrl)) {
+        sum += episode.enclosureLength ?? 0;
       }
-      return sum;
     }
+    return sum;
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _clearing = false;
-    _size = 0;
-    _fileNum = 0;
-    _selectedList = [];
-    _mode = 0;
-    _onlyListened = false;
-    _getStorageSize();
+  String _formatSize(int bytes) {
+    final mb = bytes / 1000000;
+    if (mb >= 1000) {
+      return '${(bytes / 1000000000).toStringAsFixed(1)} GB';
+    }
+    return '${mb.round()} MB';
+  }
+
+  IconData _sortIconForMode(int mode) => switch (mode) {
+    0 => Icons.schedule_rounded,
+    1 => Icons.history_rounded,
+    2 => Icons.storage_rounded,
+    3 => Icons.sort_by_alpha_rounded,
+    4 => Icons.podcasts_rounded,
+    _ => Icons.sort_rounded,
+  };
+
+  void _toggleSelection(EpisodeBrief episode) {
+    setState(() {
+      if (_selectedUrls.contains(episode.enclosureUrl)) {
+        _selectedUrls.remove(episode.enclosureUrl);
+      } else {
+        _selectedUrls.add(episode.enclosureUrl);
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final s = context.s;
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+    final totalMb = _size / 1000000;
+    final totalSizeNumber = totalMb < 1000
+        ? totalMb.round().toString()
+        : (_size / 1000000000).toStringAsFixed(1);
+    final totalSizeUnit = totalMb < 1000 ? ' MB' : ' GB';
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarIconBrightness: context.iconBrightness,
-        systemNavigationBarColor: Theme.of(context).primaryColor,
-        systemNavigationBarIconBrightness: context.iconBrightness,
-      ),
+      value: context.overlay,
       child: Scaffold(
+        backgroundColor: context.background,
         appBar: AppBar(
+          title: Text(s.settingsManageDownload),
           leading: CustomBackButton(),
           elevation: 0,
-          backgroundColor: context.primaryColor,
+          scrolledUnderElevation: 0,
+          backgroundColor: context.background,
         ),
-        body: SafeArea(
-          child: Stack(
-            children: <Widget>[
-              Column(
-                mainAxisAlignment: MainAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Container(
-                    height: 140.0,
-                    color: context.primaryColor,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(left: 10),
-                          child: RichText(
-                            text: TextSpan(
-                              text: 'Total ',
-                              style: TextStyle(
-                                color: context.accentColor,
-                                fontSize: 20,
+        body: Stack(
+          children: <Widget>[
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Container(
+                  width: double.infinity,
+                  color: context.surfaceContainerLow,
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      RichText(
+                        text: TextSpan(
+                          text: 'Total ',
+                          style: context.textTheme.titleMedium?.copyWith(
+                            color: context.onSurfaceVariant,
+                          ),
+                          children: <TextSpan>[
+                            TextSpan(
+                              text: _fileNum.toString(),
+                              style: GoogleFonts.cairo(
+                                textStyle: TextStyle(
+                                  color: context.accentColor,
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.15,
+                                ),
                               ),
-                              children: <TextSpan>[
-                                TextSpan(
-                                  text: _fileNum.toString(),
-                                  style: GoogleFonts.cairo(
-                                    textStyle: TextStyle(
-                                      color: context.accentColor,
-                                      fontSize: 40,
+                            ),
+                            TextSpan(
+                              text: _fileNum == 1 ? ' episode · ' : ' episodes · ',
+                              style: context.textTheme.titleMedium?.copyWith(
+                                color: context.onSurfaceVariant,
+                              ),
+                            ),
+                            TextSpan(
+                              text: totalSizeNumber,
+                              style: GoogleFonts.cairo(
+                                textStyle: TextStyle(
+                                  color: context.onSurface,
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ),
+                            TextSpan(
+                              text: totalSizeUnit,
+                              style: context.textTheme.titleMedium?.copyWith(
+                                color: context.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Material(
+                            color: context.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(10),
+                            clipBehavior: Clip.antiAlias,
+                            child: PopupMenuButton<int>(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              elevation: 4,
+                              tooltip: s.homeSubMenuSortBy,
+                              onSelected: (value) {
+                                if (_mode != value) {
+                                  _mode = value;
+                                  _reloadEpisodes();
+                                }
+                              },
+                              itemBuilder: (context) => [
+                                PopupMenuItem(
+                                  value: 0,
+                                  child: Text(s.newestFirst),
+                                ),
+                                PopupMenuItem(
+                                  value: 1,
+                                  child: Text(s.oldestFirst),
+                                ),
+                                PopupMenuItem(
+                                  value: 2,
+                                  child: Text(s.size),
+                                ),
+                                PopupMenuItem(
+                                  value: 3,
+                                  child: Text(s.sortEpisodeTitle),
+                                ),
+                                PopupMenuItem(
+                                  value: 4,
+                                  child: Text(s.sortPodcastName),
+                                ),
+                              ],
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    Icon(
+                                      _sortIconForMode(_mode),
+                                      size: 18,
+                                      color: context.onSurface,
                                     ),
-                                  ),
-                                ),
-                                TextSpan(
-                                  text: _fileNum < 2
-                                      ? ' episode'
-                                      : ' episodes ',
-                                  style: TextStyle(
-                                    color: context.accentColor,
-                                    fontSize: 20,
-                                  ),
-                                ),
-                                TextSpan(
-                                  text: (_size ~/ 1000000) < 1000
-                                      ? (_size ~/ 1000000).toString()
-                                      : (_size / 1000000000).toStringAsFixed(1),
-                                  style: GoogleFonts.cairo(
-                                    textStyle: TextStyle(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .secondary,
-                                      fontSize: 50,
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      s.homeSubMenuSortBy,
+                                      style: context.textTheme.labelLarge,
                                     ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          Material(
+                            color: _onlyListened
+                                ? context.accentColor.withValues(alpha: 0.14)
+                                : context.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(10),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => setState(() {
+                                _onlyListened = !_onlyListened;
+                              }),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: _onlyListened
+                                        ? context.accentColor
+                                        : Colors.transparent,
                                   ),
                                 ),
-                                TextSpan(
-                                  text: (_size ~/ 1000000) < 1000 ? 'Mb' : 'Gb',
-                                  style: TextStyle(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .secondary,
-                                    fontSize: 20,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _onlyListened
+                                          ? Icons.check_box_rounded
+                                          : Icons
+                                                .check_box_outline_blank_rounded,
+                                      size: 18,
+                                      color: _onlyListened
+                                          ? context.accentColor
+                                          : context.onSurfaceVariant,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      s.listened,
+                                      style: context.textTheme.labelLarge
+                                          ?.copyWith(
+                                            color: _onlyListened
+                                                ? context.accentColor
+                                                : context.onSurface,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: FutureBuilder<
+                    ({List<EpisodeBrief> episodes, Map<String, int> listened})
+                  >(
+                    future: _episodesFuture,
+                    builder: (context, snapshot) {
+                      if (!snapshot.hasData) {
+                        return const Center(
+                          child: SizedBox(
+                            height: 28,
+                            width: 28,
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          ),
+                        );
+                      }
+                      final allEpisodes = snapshot.data!.episodes;
+                      final listenedMap = snapshot.data!.listened;
+                      final episodes = _onlyListened
+                          ? allEpisodes
+                                .where(
+                                  (e) => (listenedMap[e.enclosureUrl] ?? 0) > 0,
+                                )
+                                .toList()
+                          : allEpisodes;
+
+                      if (episodes.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.download_done_rounded,
+                                  size: 48,
+                                  color: context.onSurfaceVariant.withValues(
+                                    alpha: 0.6,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  s.noEpisodeDownload,
+                                  textAlign: TextAlign.center,
+                                  style: context.textTheme.bodyMedium?.copyWith(
+                                    color: context.onSurfaceVariant,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                        Spacer(),
-                        SizedBox(
-                          height: 40,
-                          child: Row(
-                            children: [
-                              Material(
-                                color: Colors.transparent,
-                                child: PopupMenuButton<int>(
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.all(
-                                      Radius.circular(10),
-                                    ),
-                                  ),
-                                  elevation: 1,
-                                  tooltip: s.homeSubMenuSortBy,
-                                  child: Container(
-                                    height: 40,
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 20,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: <Widget>[
-                                        Text(s.homeSubMenuSortBy),
-                                        Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 5,
-                                          ),
-                                        ),
-                                        Icon(
-                                          _mode == 0
-                                              ? LineIcons.hourglassStart
-                                              : _mode == 1
-                                              ? LineIcons.hourglassHalf
-                                              : LineIcons.save,
-                                          size: 18,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  itemBuilder: (context) => [
-                                    PopupMenuItem(
-                                      value: 0,
-                                      child: Text(s.newestFirst),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 1,
-                                      child: Text(s.oldestFirst),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 2,
-                                      child: Text(s.size),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 3,
-                                      child: Text(s.sortEpisodeTitle),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 4,
-                                      child: Text(s.sortPodcastName),
-                                    ),
-                                  ],
-                                  onSelected: (value) {
-                                    setState(() => _mode = value);
-                                  },
-                                ),
-                              ),
-                              //Spacer(),
-
-                              Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () => setState(() {
-                                    _onlyListened = !_onlyListened!;
-                                  }),
-                                  child: Row(
-                                    children: [
-                                      Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: 5,
-                                        ),
-                                      ),
-                                      Text(s.listened),
-                                      Transform.scale(
-                                        scale: 0.8,
-                                        child: Checkbox(
-                                          value: _onlyListened,
-                                          onChanged: (value) {
-                                            setState(() {
-                                              _onlyListened = value;
-                                            });
-                                          },
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: FutureBuilder<List<EpisodeBrief>>(
-                      future: _getDownloadedEpisode(_mode),
-                      initialData: [],
-                      builder: (context, snapshot) {
-                        var episodes = snapshot.data!;
-                        return ListView.builder(
-                          itemCount: episodes.length,
-                          shrinkWrap: true,
-                          scrollDirection: Axis.vertical,
-                          itemBuilder: (context, index) {
-                            return FutureBuilder(
-                              future: _isListened(episodes[index]),
-                              initialData: 0,
-                              builder: (context, snapshot) {
-                                return (_onlyListened! && snapshot.data == 0)
-                                    ? Center()
-                                    : Column(
-                                        children: <Widget>[
-                                          ListTile(
-                                            onTap: () {
-                                              if (_selectedList.contains(
-                                                episodes[index],
-                                              )) {
-                                                setState(
-                                                  () =>
-                                                      _selectedList.removeWhere(
-                                                        (episode) =>
-                                                            episode
-                                                                .enclosureUrl ==
-                                                            episodes[index]
-                                                                .enclosureUrl,
-                                                      ),
-                                                );
-                                              } else {
-                                                setState(
-                                                  () => _selectedList.add(
-                                                    episodes[index],
-                                                  ),
-                                                );
-                                              }
-                                            },
-                                            leading: CircleAvatar(
-                                              backgroundImage:
-                                                  episodes[index].avatarImage,
-                                            ),
-                                            title: Text(
-                                              episodes[index].title!,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                            subtitle: Row(
-                                              children: [
-                                                Text(
-                                                  _downloadDateToString(
-                                                    context,
-                                                    downloadDate:
-                                                        episodes[index]
-                                                            .downloadDate!,
-                                                    pubDate:
-                                                        episodes[index].pubDate,
-                                                  ),
-                                                ),
-                                                SizedBox(width: 20),
-                                                if (episodes[index]
-                                                        .enclosureLength !=
-                                                    0)
-                                                  Text(
-                                                    '${episodes[index].enclosureLength! ~/ 1000000} Mb',
-                                                  ),
-                                              ],
-                                            ),
-                                            trailing: Checkbox(
-                                              value: _selectedList.contains(
-                                                episodes[index],
-                                              ),
-                                              onChanged: (boo) {
-                                                if (boo!) {
-                                                  setState(
-                                                    () => _selectedList.add(
-                                                      episodes[index],
-                                                    ),
-                                                  );
-                                                } else {
-                                                  setState(
-                                                    () => _selectedList
-                                                        .removeWhere(
-                                                          (episode) =>
-                                                              episode
-                                                                  .enclosureUrl ==
-                                                              episodes[index]
-                                                                  .enclosureUrl,
-                                                        ),
-                                                  );
-                                                }
-                                              },
-                                            ),
-                                          ),
-                                          Divider(height: 2),
-                                        ],
-                                      );
-                              },
-                            );
-                          },
                         );
-                      },
-                    ),
+                      }
+
+                      return ListView.separated(
+                        padding: EdgeInsets.only(bottom: 88 + bottomInset),
+                        itemCount: episodes.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final episode = episodes[index];
+                          final isSelected = _selectedUrls.contains(
+                            episode.enclosureUrl,
+                          );
+                          final bytes = episode.enclosureLength ?? 0;
+                          final dateLabel = _downloadDateToString(
+                            context,
+                            downloadDate: episode.downloadDate,
+                            pubDate: episode.pubDate,
+                          );
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 4,
+                            ),
+                            onTap: () => _toggleSelection(episode),
+                            leading: CircleAvatar(
+                              backgroundImage: episode.avatarImage,
+                            ),
+                            title: Text(
+                              episode.title ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Row(
+                              children: [
+                                if (dateLabel.isNotEmpty)
+                                  Flexible(
+                                    child: Text(
+                                      dateLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: context.textTheme.bodySmall,
+                                    ),
+                                  ),
+                                if (dateLabel.isNotEmpty && bytes > 0)
+                                  const SizedBox(width: 12),
+                                if (bytes > 0)
+                                  Text(
+                                    _formatSize(bytes),
+                                    style: context.textTheme.bodySmall,
+                                  ),
+                              ],
+                            ),
+                            trailing: Checkbox(
+                              value: isSelected,
+                              onChanged: (_) => _toggleSelection(episode),
+                            ),
+                          );
+                        },
+                      );
+                    },
                   ),
-                ],
-              ),
-              AnimatedPositioned(
-                duration: Duration(milliseconds: 800),
-                curve: Curves.elasticInOut,
-                left: context.width / 2 - 50,
-                bottom: _selectedList.isEmpty ? -100 : 30,
-                child: InkWell(
-                  onTap: _delSelectedEpisodes,
-                  child: Stack(
-                    alignment: _clearing
-                        ? Alignment.centerLeft
-                        : Alignment.centerRight,
-                    children: <Widget>[
-                      Container(
-                        alignment: Alignment.center,
-                        width: 100,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.all(Radius.circular(20.0)),
-                          color: Theme.of(context).colorScheme.secondary,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: <Widget>[
-                            Icon(LineIcons.alternateTrash, color: Colors.white),
-                            Text(
-                              '${sumSelected() ~/ 1000000}Mb',
-                              style: TextStyle(color: Colors.white),
-                            ),
-                          ],
-                        ),
+                ),
+              ],
+            ),
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+              left: 0,
+              right: 0,
+              bottom: _selectedUrls.isEmpty ? -80 : 20 + bottomInset,
+              child: Center(
+                child: Material(
+                  color: context.error,
+                  borderRadius: BorderRadius.circular(24),
+                  elevation: 4,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: _clearing ? null : _delSelectedEpisodes,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
                       ),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: AnimatedContainer(
-                          duration: Duration(milliseconds: 500),
-                          alignment: Alignment.center,
-                          width: _clearing ? 100 : 0,
-                          height: _clearing ? 40 : 0,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.all(
-                              Radius.circular(20.0),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (_clearing)
+                            SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: context.colorScheme.onError,
+                              ),
+                            )
+                          else
+                            Icon(
+                              LineIcons.alternateTrash,
+                              size: 20,
+                              color: context.colorScheme.onError,
                             ),
-                            color: Colors.red.withValues(alpha: 0.6),
+                          const SizedBox(width: 8),
+                          Text(
+                            _formatSize(_sumSelectedBytes()),
+                            style: context.textTheme.labelLarge?.copyWith(
+                              color: context.colorScheme.onError,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

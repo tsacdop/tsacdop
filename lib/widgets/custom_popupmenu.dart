@@ -38,10 +38,11 @@ class _RenderMenuItem extends RenderShiftedBox {
   void performLayout() {
     if (child == null) {
       size = Size.zero;
-    } else {
-      child!.layout(constraints, parentUsesSize: true);
-      size = constraints.constrain(child!.size);
+      onLayout(size);
+      return;
     }
+    child!.layout(constraints, parentUsesSize: true);
+    size = constraints.constrain(child!.size);
     final childParentData = child!.parentData as BoxParentData;
     childParentData.offset = Offset.zero;
     onLayout(size);
@@ -102,12 +103,18 @@ class _PopupMenu<T> extends StatelessWidget {
           explicitChildNodes: true,
           label: semanticLabel,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: _kMenuVerticalPadding),
+            padding: const EdgeInsets.symmetric(vertical: _kMenuVerticalPadding),
             child: ListBody(children: children),
           ),
         ),
       ),
     );
+
+    final AlignmentGeometry revealAlignment =
+        (route!.position != null &&
+            route!.position!.left < route!.position!.right)
+        ? AlignmentDirectional.topStart
+        : AlignmentDirectional.topEnd;
 
     return AnimatedBuilder(
       animation: route!.animation!,
@@ -117,10 +124,12 @@ class _PopupMenu<T> extends StatelessWidget {
           child: Material(
             shape: route!.shape ?? popupMenuTheme.shape,
             color: route!.color ?? popupMenuTheme.color,
+            surfaceTintColor: Colors.transparent,
+            clipBehavior: Clip.antiAlias,
             type: MaterialType.card,
-            elevation: route!.elevation ?? popupMenuTheme.elevation ?? 8.0,
+            elevation: route!.elevation ?? popupMenuTheme.elevation ?? 4.0,
             child: Align(
-              alignment: AlignmentDirectional.topEnd,
+              alignment: revealAlignment,
               widthFactor: width.evaluate(route!.animation!),
               heightFactor: height.evaluate(route!.animation!),
               child: child,
@@ -472,6 +481,7 @@ class MyPopupMenuButtonState<T> extends State<MyPopupMenuButton<T>> {
         message:
             widget.tooltip ?? MaterialLocalizations.of(context).showMenuTooltip,
         child: InkWell(
+          borderRadius: BorderRadius.circular(8.0),
           onTap: widget.enabled ? showButtonMenu : null,
           canRequestFocus: widget.enabled,
           child: widget.child,
@@ -489,7 +499,7 @@ class MyPopupMenuButtonState<T> extends State<MyPopupMenuButton<T>> {
   }
 }
 
-class MyPopupMenuItem<int> extends PopupMenuEntry<int> {
+class MyPopupMenuItem<T> extends PopupMenuEntry<T> {
   const MyPopupMenuItem({
     super.key,
     this.value,
@@ -499,7 +509,7 @@ class MyPopupMenuItem<int> extends PopupMenuEntry<int> {
     required this.child,
   });
 
-  final int? value;
+  final T? value;
 
   final bool enabled;
 
@@ -510,21 +520,20 @@ class MyPopupMenuItem<int> extends PopupMenuEntry<int> {
   final Widget child;
 
   @override
-  bool represents(int? value) => value == this.value;
+  bool represents(T? value) => value == this.value;
 
   @override
-  MyPopupMenuItemState<int, MyPopupMenuItem<int>> createState() =>
-      MyPopupMenuItemState<int, MyPopupMenuItem<int>>();
+  MyPopupMenuItemState<T, MyPopupMenuItem<T>> createState() =>
+      MyPopupMenuItemState<T, MyPopupMenuItem<T>>();
 }
 
-class MyPopupMenuItemState<int, W extends MyPopupMenuItem<int>>
-    extends State<W> {
+class MyPopupMenuItemState<T, W extends MyPopupMenuItem<T>> extends State<W> {
   @protected
   Widget buildChild() => widget.child;
 
   @protected
   void handleTap() {
-    Navigator.pop<int>(context, widget.value);
+    Navigator.pop<T>(context, widget.value);
   }
 
   @override

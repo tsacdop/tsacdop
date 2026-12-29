@@ -9,11 +9,90 @@ class MyRectangularTrackShape extends RectangularSliderTrackShape {
     bool isEnabled = false,
     bool isDiscrete = false,
   }) {
-    final trackHeight = sliderTheme.trackHeight!;
+    final trackHeight = sliderTheme.trackHeight ?? 4.0;
     final trackLeft = offset.dx;
     final trackTop = offset.dy + (parentBox.size.height - trackHeight) / 2;
     final trackWidth = parentBox.size.width;
-    return Rect.fromLTWH(trackLeft - 5, trackTop, trackWidth, trackHeight);
+    return Rect.fromLTWH(trackLeft, trackTop, trackWidth, trackHeight);
+  }
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+  }) {
+    final trackHeight = sliderTheme.trackHeight ?? 4.0;
+    if (trackHeight <= 0) return;
+
+    final activeTrackColorTween = ColorTween(
+      begin: sliderTheme.disabledActiveTrackColor,
+      end: sliderTheme.activeTrackColor,
+    );
+    final inactiveTrackColorTween = ColorTween(
+      begin: sliderTheme.disabledInactiveTrackColor,
+      end: sliderTheme.inactiveTrackColor,
+    );
+    final activePaint = Paint()
+      ..color =
+          activeTrackColorTween.evaluate(enableAnimation) ?? Colors.transparent;
+    final inactivePaint = Paint()
+      ..color =
+          inactiveTrackColorTween.evaluate(enableAnimation) ??
+          Colors.transparent;
+
+    final trackRect = getPreferredRect(
+      parentBox: parentBox,
+      offset: offset,
+      sliderTheme: sliderTheme,
+      isEnabled: isEnabled,
+      isDiscrete: isDiscrete,
+    );
+
+    final trackRadius = Radius.circular(trackHeight / 2);
+    final clampedThumbX = thumbCenter.dx.clamp(trackRect.left, trackRect.right);
+
+    final leftTrackPaint = switch (textDirection) {
+      TextDirection.ltr => activePaint,
+      TextDirection.rtl => inactivePaint,
+    };
+    final rightTrackPaint = switch (textDirection) {
+      TextDirection.rtl => activePaint,
+      TextDirection.ltr => inactivePaint,
+    };
+
+    context.canvas.drawRRect(
+      RRect.fromRectAndRadius(trackRect, trackRadius),
+      textDirection == TextDirection.ltr ? rightTrackPaint : leftTrackPaint,
+    );
+
+    final activeRect = textDirection == TextDirection.ltr
+        ? Rect.fromLTRB(
+            trackRect.left,
+            trackRect.top,
+            clampedThumbX,
+            trackRect.bottom,
+          )
+        : Rect.fromLTRB(
+            clampedThumbX,
+            trackRect.top,
+            trackRect.right,
+            trackRect.bottom,
+          );
+
+    if (activeRect.width > 0) {
+      context.canvas.drawRRect(
+        RRect.fromRectAndRadius(activeRect, trackRadius),
+        activePaint,
+      );
+    }
   }
 }
 
@@ -31,7 +110,7 @@ class MyRoundSliderThumpShape extends SliderComponentShape {
   @override
   Size getPreferredSize(bool isEnabled, bool isDiscrete) {
     return Size.fromRadius(
-      isEnabled == true ? enabledThumbRadius : _disabledThumbRadius,
+      isEnabled ? enabledThumbRadius : _disabledThumbRadius,
     );
   }
 
@@ -39,56 +118,33 @@ class MyRoundSliderThumpShape extends SliderComponentShape {
   void paint(
     PaintingContext context,
     Offset center, {
-    Animation<double>? activationAnimation,
+    required Animation<double> activationAnimation,
     required Animation<double> enableAnimation,
-    bool? isDiscrete,
-    TextPainter? labelPainter,
-    RenderBox? parentBox,
+    required bool isDiscrete,
+    required TextPainter labelPainter,
+    required RenderBox parentBox,
     required SliderThemeData sliderTheme,
-    TextDirection? textDirection,
-    double? value,
-    double? textScaleFactor,
-    Size? sizeWithOverflow,
+    required TextDirection textDirection,
+    required double value,
+    required double textScaleFactor,
+    required Size sizeWithOverflow,
   }) {
     final canvas = context.canvas;
     final radiusTween = Tween<double>(
       begin: _disabledThumbRadius,
       end: enabledThumbRadius,
     );
-    // final ColorTween colorTween = ColorTween(
-    //   begin: sliderTheme.disabledThumbColor,
-    //   end: sliderTheme.thumbColor,
-    // );
+    final colorTween = ColorTween(
+      begin: sliderTheme.disabledThumbColor ?? thumbCenterColor,
+      end: thumbCenterColor ?? sliderTheme.thumbColor,
+    );
 
     canvas.drawCircle(
       center,
       radiusTween.evaluate(enableAnimation),
       Paint()
-        ..color = thumbCenterColor!
-        ..style = PaintingStyle.fill
-        ..strokeWidth = 2,
-    );
-
-    canvas.drawRect(
-      Rect.fromLTRB(
-        center.dx - 10,
-        center.dy + 10,
-        center.dx + 10,
-        center.dy - 10,
-      ),
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.fill
-        ..strokeWidth = 10,
-    );
-
-    canvas.drawLine(
-      Offset(center.dx - 5, center.dy - 2),
-      Offset(center.dx + 5, center.dy + 2),
-      Paint()
-        ..color = Colors.transparent
-        ..style = PaintingStyle.fill
-        ..strokeWidth = 2,
+        ..color = colorTween.evaluate(enableAnimation) ?? Colors.white
+        ..style = PaintingStyle.fill,
     );
   }
 }

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../util/extension_helper.dart';
 
@@ -14,26 +13,47 @@ Future generalDialog(
   barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
   barrierColor: Colors.black54,
   transitionDuration: const Duration(milliseconds: 200),
-  pageBuilder: (context, animaiton, secondaryAnimation) =>
-      AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle(
-          statusBarIconBrightness: Brightness.light,
-          systemNavigationBarColor: context.brightness == Brightness.light
-              ? Color.fromRGBO(113, 113, 113, 1)
-              : Color.fromRGBO(15, 15, 15, 1),
-        ),
-        child: AlertDialog(
-          elevation: 2,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10.0),
-          ),
-          titlePadding: EdgeInsets.all(20),
-          title: SizedBox(width: context.width - 120, child: title),
-          content: content,
-          contentPadding: EdgeInsets.fromLTRB(20, 0, 20, 0),
-          actions: actions,
-        ),
+  transitionBuilder: (context, animation, secondaryAnimation, child) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    return FadeTransition(
+      opacity: curved,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+        child: child,
       ),
+    );
+  },
+  pageBuilder: (context, animation, secondaryAnimation) => AlertDialog(
+    elevation: 6,
+    surfaceTintColor: Colors.transparent,
+    backgroundColor: context.dialogBackgroundColor,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.0)),
+    titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+    title: title == null
+        ? null
+        : ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: title,
+          ),
+    content: content == null
+        ? null
+        : ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: content,
+          ),
+    contentPadding: EdgeInsets.fromLTRB(
+      24,
+      title == null ? 20 : 4,
+      24,
+      actions == null || actions.isEmpty ? 20 : 12,
+    ),
+    actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+    actions: actions,
+  ),
 );
 
 Future generalSheet(
@@ -43,51 +63,56 @@ Future generalSheet(
 }) async => await showModalBottomSheet(
   useRootNavigator: true,
   isScrollControlled: true,
-  shape: RoundedRectangleBorder(
-    borderRadius: BorderRadius.only(
-      topLeft: Radius.circular(16.0),
-      topRight: Radius.circular(16.0),
-    ),
+  backgroundColor: context.colorScheme.surfaceContainerLow,
+  clipBehavior: Clip.antiAlias,
+  shape: const RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
   ),
-  elevation: 2,
+  elevation: 4,
   context: context,
   builder: (context) {
-    final statusHeight = MediaQuery.of(context).padding.top;
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: context.height - statusHeight - 80,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              height: 4,
-              width: 25,
-              margin: EdgeInsets.only(top: 10.0, bottom: 2.0),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(2.0),
-                color: context.primaryColorDark,
+    final media = MediaQuery.of(context);
+    final statusHeight = media.padding.top;
+    return Padding(
+      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: media.size.height - statusHeight - 64,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                height: 4,
+                width: 36,
+                margin: const EdgeInsets.only(top: 12.0, bottom: 4.0),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(2.0),
+                  color: context.outlineVariant,
+                ),
               ),
-            ),
-            Padding(
-              padding: EdgeInsets.only(
-                left: 50,
-                right: 50,
-                top: 6.0,
-                bottom: 10,
-              ),
-              child: Text(
-                title!,
-                style: context.textTheme.titleSmall,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.clip,
-              ),
-            ),
-            Divider(height: 1),
-            Flexible(child: SingleChildScrollView(child: child)),
-          ],
+              if (title != null && title.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 10,
+                  ),
+                  child: Text(
+                    title,
+                    style: context.textTheme.titleMedium,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const Divider(height: 1),
+              ],
+              if (child != null)
+                Flexible(child: SingleChildScrollView(child: child)),
+            ],
+          ),
         ),
       ),
     );

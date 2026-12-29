@@ -11,82 +11,77 @@ class PopupMenuSetting extends StatefulWidget {
   const PopupMenuSetting({super.key});
 
   @override
-  _PopupMenuSettingState createState() => _PopupMenuSettingState();
+  State<PopupMenuSetting> createState() => _PopupMenuSettingState();
 }
 
 class _PopupMenuSettingState extends State<PopupMenuSetting> {
-  Future<List<int>> _getEpisodeMenu() async {
-    var popupMenuStorage = KeyValueStorage(episodePopupMenuKey);
-    var list = await popupMenuStorage.getMenu();
-    return list;
+  final _popupMenuStorage = KeyValueStorage(episodePopupMenuKey);
+  final _tapToOpenStorage = KeyValueStorage(tapToOpenPopupMenuKey);
+
+  late Future<List<int>> _episodeMenuFuture;
+  late Future<bool> _tapToOpenFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _episodeMenuFuture = _getEpisodeMenu();
+    _tapToOpenFuture = _getTapToOpenPopupMenu();
   }
 
-  Future<bool> _getTapToOpenPopupMenu() async {
-    var tapToOpenPopupMenuStorage = KeyValueStorage(tapToOpenPopupMenuKey);
-    var boo = await tapToOpenPopupMenuStorage.getBool(defaultValue: false);
-    return boo;
-  }
+  Future<List<int>> _getEpisodeMenu() => _popupMenuStorage.getMenu();
 
-  Future<void> _saveEpisodeMene(List<int> list) async {
-    var popupMenuStorage = KeyValueStorage(episodePopupMenuKey);
-    await popupMenuStorage.saveMenu(list);
-    if (mounted) setState(() {});
+  Future<bool> _getTapToOpenPopupMenu() =>
+      _tapToOpenStorage.getBool(defaultValue: false);
+
+  Future<void> _saveEpisodeMenu(List<int> list) async {
+    await _popupMenuStorage.saveMenu(list);
+    if (mounted) {
+      setState(() {
+        _episodeMenuFuture = Future.value(List<int>.of(list));
+      });
+    }
   }
 
   Future<void> _saveTapToOpenPopupMenu(bool boo) async {
-    var tapToOpenPopupMenuStorage = KeyValueStorage(tapToOpenPopupMenuKey);
-    await tapToOpenPopupMenuStorage.saveBool(boo);
-    if (mounted) setState(() {});
+    await _tapToOpenStorage.saveBool(boo);
+    if (mounted) {
+      setState(() {
+        _tapToOpenFuture = Future.value(boo);
+      });
+    }
+  }
+
+  void _toggleMenuItem(List<int> menu, int e) {
+    final updated = List<int>.of(menu);
+    final index = updated.indexOf(e);
+    if (index < 0) return;
+    updated[index] = e >= 10 ? e - 10 : e + 10;
+    _saveEpisodeMenu(updated);
   }
 
   Widget _popupMenuItem(
     List<int> menu,
     int e, {
-    Widget? icon,
+    required Widget icon,
     required String text,
     String description = '',
   }) {
-    return Padding(
+    final isLockedPlay = e == 0;
+    return ListTile(
       key: ObjectKey(text),
-      padding: EdgeInsets.only(left: 60.0, right: 20),
-      child: ListTile(
-        leading: icon,
-        title: Text(text),
-        subtitle: Text(description),
-        onTap: e == 0
-            ? null
-            : () {
-                if (e >= 10) {
-                  var index = menu.indexOf(e);
-                  menu.remove(e);
-                  menu.insert(index, e - 10);
-                  _saveEpisodeMene(menu);
-                } else if (e < 10) {
-                  var index = menu.indexOf(e);
-                  menu.remove(e);
-                  menu.insert(index, e + 10);
-                  _saveEpisodeMene(menu);
-                }
-              },
-        trailing: Checkbox(
-          activeColor: context.accentColor,
-          value: e < 10,
-          onChanged: e == 0
-              ? null
-              : (boo) {
-                  if (boo! && e >= 10) {
-                    var index = menu.indexOf(e);
-                    menu.remove(e);
-                    menu.insert(index, e - 10);
-                    _saveEpisodeMene(menu);
-                  } else if (e < 10) {
-                    var index = menu.indexOf(e);
-                    menu.remove(e);
-                    menu.insert(index, e + 10);
-                    _saveEpisodeMene(menu);
-                  }
-                },
-        ),
+      enabled: !isLockedPlay,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+      leading: SizedBox(
+        width: 24,
+        height: 24,
+        child: Center(child: icon),
+      ),
+      title: Text(text),
+      subtitle: Text(description),
+      onTap: isLockedPlay ? null : () => _toggleMenuItem(menu, e),
+      trailing: Checkbox(
+        value: e < 10,
+        onChanged: isLockedPlay ? null : (_) => _toggleMenuItem(menu, e),
       ),
     );
   }
@@ -94,159 +89,161 @@ class _PopupMenuSettingState extends State<PopupMenuSetting> {
   @override
   Widget build(BuildContext context) {
     final s = context.s;
+    final isDark = context.brightness == Brightness.dark;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarIconBrightness: context.iconBrightness,
-        systemNavigationBarColor: context.primaryColor,
-        systemNavigationBarIconBrightness: context.iconBrightness,
-      ),
+      value: context.overlay,
       child: Scaffold(
+        backgroundColor: context.background,
         appBar: AppBar(
+          title: Text(s.settingsPopupMenu),
           elevation: 0,
+          scrolledUnderElevation: 0,
           leading: CustomBackButton(),
-          backgroundColor: context.primaryColor,
+          backgroundColor: context.background,
         ),
-        body: Column(
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            Container(
-              color: context.primaryColor,
-              height: 200,
-              // color: Colors.red,
-              child: FlareActor(
-                'assets/longtap.flr',
-                alignment: Alignment.center,
-                animation: 'longtap',
-                fit: BoxFit.cover,
-              ),
-            ),
-            FutureBuilder<List<int>>(
-              future: _getEpisodeMenu(),
-              initialData: [0, 1, 12, 13, 14, 15],
-              builder: (context, snapshot) {
-                var menu = snapshot.data!;
-                return Expanded(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      Padding(padding: EdgeInsets.symmetric(vertical: 10)),
-                      Container(
-                        height: 30.0,
-                        padding: EdgeInsets.symmetric(horizontal: 80),
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          s.settingsPopupMenu,
-                          style: Theme.of(context).textTheme.bodyLarge!
-                              .copyWith(
-                                color: Theme.of(context).colorScheme.secondary,
-                              ),
-                        ),
+        body: SafeArea(
+          top: false,
+          child: FutureBuilder<List<int>>(
+            future: _episodeMenuFuture,
+            initialData: const [0, 1, 12, 13, 14, 15],
+            builder: (context, snapshot) {
+              final menu = snapshot.data ?? const [0, 1, 12, 13, 14, 15];
+              return ListView(
+                padding: const EdgeInsets.only(bottom: 16),
+                children: [
+                  Container(
+                    color: context.surfaceContainerLow,
+                    height: 200,
+                    child: const FlareActor(
+                      'assets/longtap.flr',
+                      alignment: Alignment.center,
+                      animation: 'longtap',
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                    child: Text(
+                      s.settingsPopupMenu,
+                      style: context.textTheme.titleSmall?.copyWith(
+                        color: context.accentColor,
                       ),
-                      FutureBuilder<bool>(
-                        future: _getTapToOpenPopupMenu(),
-                        initialData: false,
-                        builder: (context, snapshot) => ListTile(
-                          contentPadding: EdgeInsets.only(
-                            left: 80,
-                            top: 10,
-                            bottom: 10,
-                            right: 30,
-                          ),
-                          onTap: () => _saveTapToOpenPopupMenu(!snapshot.data!),
-                          title: Text(s.settingsTapToOpenPopupMenu),
-                          subtitle: Text(s.settingsTapToOpenPopupMenuDes),
-                          trailing: Transform.scale(
-                            scale: 0.9,
-                            child: Switch(
-                              value: snapshot.data!,
-                              onChanged: _saveTapToOpenPopupMenu,
+                    ),
+                  ),
+                  FutureBuilder<bool>(
+                    future: _tapToOpenFuture,
+                    initialData: false,
+                    builder: (context, tapSnapshot) {
+                      final tapToOpen = tapSnapshot.data ?? false;
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        onTap: () => _saveTapToOpenPopupMenu(!tapToOpen),
+                        title: Text(s.settingsTapToOpenPopupMenu),
+                        subtitle: Text(s.settingsTapToOpenPopupMenuDes),
+                        trailing: Switch(
+                          value: tapToOpen,
+                          onChanged: _saveTapToOpenPopupMenu,
+                        ),
+                      );
+                    },
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4),
+                    child: Divider(height: 1),
+                  ),
+                  for (final e in menu)
+                    switch (e % 10) {
+                      0 => _popupMenuItem(
+                        menu,
+                        e,
+                        icon: Icon(
+                          LineIcons.playCircle,
+                          size: 22,
+                          color: context.accentColor,
+                        ),
+                        text: s.play,
+                        description: s.popupMenuPlayDes,
+                      ),
+                      1 => _popupMenuItem(
+                        menu,
+                        e,
+                        icon: Icon(
+                          LineIcons.clock,
+                          size: 22,
+                          color: isDark
+                              ? Colors.cyan.shade300
+                              : Colors.cyan.shade700,
+                        ),
+                        text: s.later,
+                        description: s.popupMenuLaterDes,
+                      ),
+                      2 => _popupMenuItem(
+                        menu,
+                        e,
+                        icon: Icon(
+                          LineIcons.heart,
+                          size: 22,
+                          color: isDark
+                              ? Colors.red.shade300
+                              : Colors.red.shade600,
+                        ),
+                        text: s.like,
+                        description: s.popupMenuLikeDes,
+                      ),
+                      3 => _popupMenuItem(
+                        menu,
+                        e,
+                        icon: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CustomPaint(
+                            painter: ListenedAllPainter(
+                              isDark
+                                  ? Colors.blue.shade300
+                                  : Colors.blue.shade700,
+                              stroke: 1.5,
                             ),
                           ),
                         ),
+                        text: s.markListened,
+                        description: s.popupMenuMarkDes,
                       ),
-                      ...menu.map<Widget>((e) {
-                        var i = e % 10;
-                        switch (i) {
-                          case 0:
-                            return _popupMenuItem(
-                              menu,
-                              e,
-                              icon: Icon(
-                                LineIcons.playCircle,
-                                color: context.accentColor,
-                              ),
-                              text: s.play,
-                              description: s.popupMenuPlayDes,
-                            );
-                          case 1:
-                            return _popupMenuItem(
-                              menu,
-                              e,
-                              icon: Icon(LineIcons.clock, color: Colors.cyan),
-                              text: s.later,
-                              description: s.popupMenuLaterDes,
-                            );
-                          case 2:
-                            return _popupMenuItem(
-                              menu,
-                              e,
-                              icon: Icon(
-                                LineIcons.heart,
-                                color: Colors.red,
-                                size: 21,
-                              ),
-                              text: s.like,
-                              description: s.popupMenuLikeDes,
-                            );
-                          case 3:
-                            return _popupMenuItem(
-                              menu,
-                              e,
-                              icon: SizedBox(
-                                width: 23,
-                                height: 23,
-                                child: CustomPaint(
-                                  painter: ListenedAllPainter(
-                                    Colors.blue,
-                                    stroke: 1.5,
-                                  ),
-                                ),
-                              ),
-                              text: s.markListened,
-                              description: s.popupMenuMarkDes,
-                            );
-                          case 4:
-                            return _popupMenuItem(
-                              menu,
-                              e,
-                              icon: Icon(
-                                LineIcons.download,
-                                color: Colors.green,
-                              ),
-                              text: s.download,
-                              description: s.popupMenuDownloadDes,
-                            );
-                          case 5:
-                            return _popupMenuItem(
-                              menu,
-                              e,
-                              icon: Icon(
-                                LineIcons.lightningBolt,
-                                color: Colors.amber,
-                              ),
-                              text: s.playNext,
-                              description: s.playNextDes,
-                            );
-                          default:
-                            return Center();
-                        }
-                      }),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
+                      4 => _popupMenuItem(
+                        menu,
+                        e,
+                        icon: Icon(
+                          LineIcons.download,
+                          size: 22,
+                          color: isDark
+                              ? Colors.green.shade300
+                              : Colors.green.shade700,
+                        ),
+                        text: s.download,
+                        description: s.popupMenuDownloadDes,
+                      ),
+                      5 => _popupMenuItem(
+                        menu,
+                        e,
+                        icon: Icon(
+                          LineIcons.lightningBolt,
+                          size: 22,
+                          color: isDark
+                              ? Colors.amber.shade300
+                              : Colors.amber.shade800,
+                        ),
+                        text: s.playNext,
+                        description: s.playNextDes,
+                      ),
+                      _ => const SizedBox.shrink(),
+                    },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

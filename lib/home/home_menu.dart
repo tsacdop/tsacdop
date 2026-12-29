@@ -31,115 +31,141 @@ class _PopupMenuState extends State<PopupMenu> {
     final s = context.s;
     return Material(
       color: Colors.transparent,
-      borderRadius: BorderRadius.circular(100),
-      clipBehavior: Clip.hardEdge,
-      child: SizedBox(
-        height: 40,
-        width: 40,
-        child: PopupMenuButton<int>(
-          icon: Icon(Icons.more_vert),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-          elevation: 1,
-          tooltip: s.menu,
-          color: context.priamryContainer,
-          itemBuilder: (context) => [
-            PopupMenuItem(
-              value: 1,
-              child: Container(
-                padding: EdgeInsets.only(left: 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: <Widget>[
-                    Icon(LineIcons.alternateRedo, size: 20),
-                    Padding(padding: EdgeInsets.symmetric(horizontal: 5.0)),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(s.homeToprightMenuRefreshAll),
-                        FutureBuilder<String>(
-                          future: _getRefreshDate(context),
-                          builder: (_, snapshot) {
-                            if (snapshot.hasData) {
-                              return Text(
-                                snapshot.data!,
-                                style: TextStyle(
-                                  color: Colors.red,
-                                  fontSize: 12,
-                                ),
-                              );
-                            } else {
-                              return Center();
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            PopupMenuItem(
-              value: 2,
-              child: Padding(
-                padding: EdgeInsets.only(left: 10),
-                child: Row(
-                  children: <Widget>[
-                    Icon(LineIcons.paperclip),
-                    Padding(padding: EdgeInsets.symmetric(horizontal: 5.0)),
-                    Text(s.homeToprightMenuImportOMPL),
-                  ],
-                ),
-              ),
-            ),
-            PopupMenuItem(
-              value: 4,
-              child: Container(
-                padding: EdgeInsets.only(left: 10),
-                child: Row(
-                  children: <Widget>[
-                    Icon(LineIcons.cog),
-                    Padding(padding: EdgeInsets.symmetric(horizontal: 5.0)),
-                    Text(s.settings),
-                  ],
-                ),
-              ),
-            ),
-            PopupMenuItem(
-              value: 5,
-              child: Container(
-                padding: EdgeInsets.only(left: 10),
-                child: Row(
-                  children: <Widget>[
-                    Icon(LineIcons.infoCircle),
-                    Padding(padding: EdgeInsets.symmetric(horizontal: 5.0)),
-                    Text(s.homeToprightMenuAbout),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          onSelected: (value) {
-            if (value == 5) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => AboutApp()),
-              );
-            } else if (value == 2) {
-              _getFilePath();
-            } else if (value == 1) {
-              refreshWorker.start([]);
-            } else if (value == 3) {
-              //  setting.theme != 2 ? setting.setTheme(2) : setting.setTheme(1);
-            } else if (value == 4) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => Settings()),
-              );
-            }
-          },
+      child: PopupMenuButton<int>(
+        icon: const Icon(Icons.more_vert),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
         ),
+        elevation: 2,
+        tooltip: s.menu,
+        color: context.surfaceContainerHigh,
+        itemBuilder: (context) => [
+          PopupMenuItem(
+            value: 1,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Icon(
+                  LineIcons.alternateRedo,
+                  size: 20,
+                  color: context.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        s.homeToprightMenuRefreshAll,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      FutureBuilder<String>(
+                        future: _getRefreshDate(context),
+                        builder: (_, snapshot) {
+                          if (snapshot.hasData) {
+                            return Text(
+                              snapshot.data!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.onSurfaceVariant,
+                                fontSize: 12,
+                              ),
+                            );
+                          }
+                          return const SizedBox.shrink();
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: 2,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  LineIcons.paperclip,
+                  size: 20,
+                  color: context.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    s.homeToprightMenuImportOMPL,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: 4,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  LineIcons.cog,
+                  size: 20,
+                  color: context.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    s.settings,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          PopupMenuItem(
+            value: 5,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(
+                  LineIcons.infoCircle,
+                  size: 20,
+                  color: context.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    s.homeToprightMenuAbout,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        onSelected: (value) {
+          if (value == 5) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => AboutApp()),
+            );
+          } else if (value == 2) {
+            _getFilePath();
+          } else if (value == 1) {
+            refreshWorker.start([]);
+          } else if (value == 4) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => Settings()),
+            );
+          }
+        },
       ),
     );
   }

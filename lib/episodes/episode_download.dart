@@ -27,16 +27,19 @@ class _DownloadButtonState extends State<DownloadButton> {
   String? _syncedCompleteUrl;
 
   Future<void> _requestDownload(EpisodeBrief? episode) async {
+    if (episode == null) return;
     final downloadUsingData = await KeyValueStorage(downloadUsingDataKey)
         .getBool(defaultValue: true, reverse: true);
     final result = await Connectivity().checkConnectivity();
     final usingData = result.contains(ConnectivityResult.mobile);
     var dataConfirm = true;
     if (downloadUsingData && usingData) {
+      if (!mounted) return;
       dataConfirm = await _useDataConfirm();
     }
+    if (!mounted) return;
     if (dataConfirm) {
-      Provider.of<DownloadState>(context, listen: false).startTask(episode!);
+      Provider.of<DownloadState>(context, listen: false).startTask(episode);
     }
   }
 
@@ -78,29 +81,39 @@ class _DownloadButtonState extends State<DownloadButton> {
       content: Text(s.cellularConfirmDes),
       actions: <Widget>[
         TextButton(
-          onPressed: Navigator.of(context).pop,
-          child: Text(s.cancel, style: TextStyle(color: Colors.grey[600])),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            s.cancel,
+            style: TextStyle(color: context.onSurfaceVariant),
+          ),
         ),
         TextButton(
           onPressed: () {
             ifUseData = true;
             Navigator.of(context).pop();
           },
-          child: Text(s.confirm, style: TextStyle(color: Colors.red)),
+          child: Text(
+            s.confirm,
+            style: TextStyle(color: context.accentColor),
+          ),
         ),
       ],
     );
     return ifUseData;
   }
 
-  Widget _buttonOnMenu(Widget widget, Function() onTap) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onTap,
-      child: Container(
-        height: 50.0,
-        padding: EdgeInsets.symmetric(horizontal: 15.0),
-        child: widget,
+  Widget _buttonOnMenu({
+    required Widget child,
+    required String tooltip,
+    VoidCallback? onTap,
+  }) => Tooltip(
+    message: tooltip,
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(height: 48.0, width: 48.0, child: Center(child: child)),
       ),
     ),
   );
@@ -139,25 +152,39 @@ class _DownloadButtonState extends State<DownloadButton> {
         } else {
           _syncedCompleteUrl = null;
         }
+        final isRunning = task.status == DownloadTaskStatus.running;
+        final progressValue = math.max<int>(task.progress ?? 0, 0);
         return Row(
+          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             _downloadButton(task, context),
-            AnimatedContainer(
-              duration: Duration(milliseconds: 300),
-              decoration: BoxDecoration(
-                color: context.accentColor,
-                borderRadius: BorderRadius.all(Radius.circular(15.0)),
-              ),
-              height: 20.0,
-              width: (task.status == DownloadTaskStatus.running) ? 50.0 : 0,
-              alignment: Alignment.center,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Text(
-                  '${math.max<int>(task.progress!, 0)}%',
-                  style: TextStyle(color: Colors.white),
-                ),
-              ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: isRunning
+                  ? Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: context.accentColor,
+                          borderRadius: BorderRadius.circular(12.0),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        child: Text(
+                          '$progressValue%',
+                          style: TextStyle(
+                            color: context.onPrimary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
             ),
           ],
         );
@@ -166,118 +193,114 @@ class _DownloadButtonState extends State<DownloadButton> {
   }
 
   Widget _downloadButton(EpisodeTask task, BuildContext context) {
+    final s = context.s;
+    final progress = math.max<int>(task.progress ?? 0, 0);
     switch (task.status) {
-      case DownloadTaskStatus.undefined:
+      case DownloadTaskStatus.enqueued:
         return _buttonOnMenu(
-          Center(
-            child: SizedBox(
+          tooltip: s.cancel,
+          onTap: task.episode != null
+              ? () => _deleteDownload(task.episode!)
+              : null,
+          child: SizedBox(
+            height: 20,
+            width: 20,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: context.accentColor,
+            ),
+          ),
+        );
+      case DownloadTaskStatus.running:
+        return _buttonOnMenu(
+          tooltip: s.pause,
+          onTap: () {
+            if (progress > 0) _pauseDownload(task.episode);
+          },
+          child: TweenAnimationBuilder<double>(
+            duration: const Duration(milliseconds: 1000),
+            tween: Tween<double>(begin: 0.0, end: 1.0),
+            builder: (context, fraction, child) => SizedBox(
               height: 20,
               width: 20,
               child: CustomPaint(
                 painter: DownloadPainter(
-                  color: Colors.grey[700],
-                  fraction: 0,
+                  color: context.accentColor,
+                  fraction: fraction,
                   progressColor: context.accentColor,
-                ),
-              ),
-            ),
-          ),
-          () => _requestDownload(task.episode),
-        );
-      case DownloadTaskStatus.running:
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              if (task.progress! > 0) _pauseDownload(task.episode);
-            },
-            child: Container(
-              height: 50.0,
-              alignment: Alignment.center,
-              padding: EdgeInsets.symmetric(horizontal: 15.0),
-              child: TweenAnimationBuilder(
-                duration: Duration(milliseconds: 1000),
-                tween: Tween(begin: 0.0, end: 1.0),
-                builder: (context, dynamic fraction, child) => SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CustomPaint(
-                    painter: DownloadPainter(
-                      color: context.accentColor,
-                      fraction: fraction,
-                      progressColor: context.accentColor,
-                      progress: task.progress! / 100,
-                    ),
-                  ),
+                  progress: progress / 100,
                 ),
               ),
             ),
           ),
         );
       case DownloadTaskStatus.paused:
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              _resumeDownload(task.episode!);
-            },
-            child: Container(
-              height: 50.0,
-              alignment: Alignment.center,
-              padding: EdgeInsets.symmetric(horizontal: 15),
-              child: TweenAnimationBuilder(
-                duration: Duration(milliseconds: 500),
-                tween: Tween(begin: 0.0, end: 1.0),
-                builder: (context, dynamic fraction, child) => SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CustomPaint(
-                    painter: DownloadPainter(
-                      color: context.accentColor,
-                      fraction: 1,
-                      progressColor: context.accentColor,
-                      progress: task.progress! / 100,
-                      pauseProgress: fraction,
-                    ),
-                  ),
+        return _buttonOnMenu(
+          tooltip: s.download,
+          onTap: () {
+            _resumeDownload(task.episode!);
+          },
+          child: TweenAnimationBuilder<double>(
+            duration: const Duration(milliseconds: 500),
+            tween: Tween<double>(begin: 0.0, end: 1.0),
+            builder: (context, fraction, child) => SizedBox(
+              height: 20,
+              width: 20,
+              child: CustomPaint(
+                painter: DownloadPainter(
+                  color: context.accentColor,
+                  fraction: 1,
+                  progressColor: context.accentColor,
+                  progress: progress / 100,
+                  pauseProgress: fraction,
                 ),
               ),
             ),
           ),
         );
       case DownloadTaskStatus.complete:
-        return Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              _deleteDownload(task.episode!);
-            },
-            child: Container(
-              height: 50.0,
-              alignment: Alignment.center,
-              padding: EdgeInsets.symmetric(horizontal: 15),
-              child: SizedBox(
-                height: 20,
-                width: 20,
-                child: CustomPaint(
-                  painter: DownloadPainter(
-                    color: context.accentColor,
-                    fraction: 1,
-                    progressColor: context.accentColor,
-                    progress: 1,
-                  ),
-                ),
+        return _buttonOnMenu(
+          tooltip: s.delete,
+          onTap: () {
+            _deleteDownload(task.episode!);
+          },
+          child: SizedBox(
+            height: 20,
+            width: 20,
+            child: CustomPaint(
+              painter: DownloadPainter(
+                color: context.accentColor,
+                fraction: 1,
+                progressColor: context.accentColor,
+                progress: 1,
               ),
             ),
           ),
         );
       case DownloadTaskStatus.failed:
         return _buttonOnMenu(
-          Icon(Icons.refresh, color: Colors.red),
-          () => _retryDownload(task.episode!),
+          tooltip: s.download,
+          onTap: () => _retryDownload(task.episode!),
+          child: Icon(Icons.refresh_rounded, color: context.error, size: 20),
         );
+      case DownloadTaskStatus.canceled:
+      case DownloadTaskStatus.undefined:
       default:
-        return Center();
+        return _buttonOnMenu(
+          tooltip: s.download,
+          onTap: () => _requestDownload(task.episode),
+          child: SizedBox(
+            height: 20,
+            width: 20,
+            child: CustomPaint(
+              painter: DownloadPainter(
+                color: context.onSurfaceVariant,
+                fraction: 0,
+                progressColor: context.accentColor,
+              ),
+            ),
+          ),
+        );
     }
   }
 }

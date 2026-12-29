@@ -26,39 +26,30 @@ class PodcastManage extends StatefulWidget {
 }
 
 class _PodcastManageState extends State<PodcastManage>
-    with TickerProviderStateMixin {
-  late bool _showSetting;
-  late AnimationController _controller;
-  late AnimationController _menuController;
-  late Animation<double> _animation;
-  late Animation<double> _menuAnimation;
-  int? _index;
+    with SingleTickerProviderStateMixin {
+  bool _showSetting = false;
+  late final AnimationController _menuController;
+  late final Animation<double> _menuAnimation;
+  late final Animation<Offset> _slideAnimation;
+  int _index = 0;
 
   @override
   void initState() {
     super.initState();
-    _showSetting = false;
-    _index = 0;
     _menuController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 240),
     );
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
+    _menuAnimation = CurvedAnimation(
+      parent: _menuController,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
     );
-    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
-    _menuAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _menuController, curve: Curves.ease),
-    );
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0, 0.25),
+      end: Offset.zero,
+    ).animate(_menuAnimation);
 
-    _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _controller.stop();
-      } else if (status == AnimationStatus.dismissed) {
-        _controller.stop();
-      }
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       FeatureDiscovery.discoverFeatures(context, const <String>{
         addGroupFeature,
@@ -70,95 +61,135 @@ class _PodcastManageState extends State<PodcastManage>
 
   @override
   void dispose() {
-    _controller.dispose();
     _menuController.dispose();
     super.dispose();
+  }
+
+  Future<void> _closeSpeedDial() async {
+    await _menuController.reverse();
+    if (mounted) {
+      setState(() => _showSetting = false);
+    }
+  }
+
+  Widget _speedDialPill({
+    required IconData icon,
+    required String label,
+    required Color foregroundColor,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: context.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(22),
+      elevation: 3,
+      shadowColor: Colors.black26,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 42),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(icon, color: foregroundColor, size: 18),
+                const SizedBox(width: 10),
+                Text(
+                  label,
+                  style: context.textTheme.labelLarge?.copyWith(
+                    color: foregroundColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final s = context.s;
     final groupListState = context.read<GroupList>();
+    final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: context.priamryContainer,
-        systemNavigationBarColor: context.background,
-      ),
+      value: context.overlay,
       child: Scaffold(
+        backgroundColor: context.background,
         appBar: AppBar(
-          backgroundColor: context.priamryContainer,
-          title: Text(context.s.groups(2)),
-          leading: CustomBackButton(),
-          systemOverlayStyle: SystemUiOverlayStyle(
-            statusBarColor: context.priamryContainer,
-          ),
+          backgroundColor: context.background,
+          scrolledUnderElevation: 0,
+          title: Text(s.groups(2)),
+          leading: const CustomBackButton(),
+          systemOverlayStyle: context.overlay,
           actions: <Widget>[
             featureDiscoveryOverlay(
               context,
               featureId: addGroupFeature,
-              tapTarget: Icon(Icons.add),
+              tapTarget: const Icon(Icons.add),
               title: s.featureDiscoveryGroup,
-              backgroundColor: Colors.cyan[600],
+              backgroundColor: context.accentColor,
               description: s.featureDiscoveryGroupDes,
-              buttonColor: Colors.cyan[500],
+              buttonColor: context.accentColor,
               child: IconButton(
-                splashRadius: 20,
+                tooltip: s.newGroup,
                 onPressed: () => showGeneralDialog(
                   context: context,
                   barrierDismissible: true,
-                  barrierLabel: MaterialLocalizations.of(context)
-                      .modalBarrierDismissLabel,
+                  barrierLabel: MaterialLocalizations.of(
+                    context,
+                  ).modalBarrierDismissLabel,
                   barrierColor: Colors.black54,
                   transitionDuration: const Duration(milliseconds: 200),
-                  pageBuilder: (context, animaiton, secondaryAnimation) =>
-                      AddGroup(),
+                  pageBuilder: (context, animation, secondaryAnimation) =>
+                      const AddGroup(),
                 ),
-                icon: Icon(Icons.add_circle_outline),
+                icon: const Icon(Icons.add_circle_outline),
               ),
             ),
             Selector<SettingState, bool?>(
               selector: (_, setting) => setting.openAllPodcastDefalt,
               builder: (_, data, _) {
-                return !data!
-                    ? IconButton(
-                        splashRadius: 20,
-                        onPressed: () => Navigator.push(
-                          context,
-                          ScaleRoute(page: PodcastList()),
-                        ),
-                        icon: Icon(Icons.all_out),
-                      )
-                    : Center();
+                if (data ?? false) return const SizedBox.shrink();
+                return IconButton(
+                  tooltip: s.podcast(2),
+                  onPressed: () => Navigator.push(
+                    context,
+                    ScaleRoute(page: const PodcastList()),
+                  ),
+                  icon: const Icon(Icons.all_out),
+                );
               },
             ),
-            // _OrderMenu(),
           ],
         ),
         body: SafeArea(
+          top: false,
+          bottom: false,
           child: PopScope<void>(
             onPopInvokedWithResult: (didPop, result) {
               if (didPop) groupListState.clearOrderChanged();
             },
             child: Consumer<GroupList>(
               builder: (_, groupList, _) {
-                // var _isLoading = groupList.isLoading;
                 final groups = groupList.groups;
-                if (groups.isEmpty) return Center();
+                if (groups.isEmpty) return const SizedBox.shrink();
+                final safeIndex = _index.clamp(0, groups.length - 1);
                 return Stack(
                   children: <Widget>[
                     ColoredBox(
-                      color: context.priamryContainer,
+                      color: context.background,
                       child: CustomTabView(
                         itemCount: groups.length,
                         tabBuilder: (context, index) => Tab(
-                          child: Container(
-                            height: 50.0,
-                            padding: EdgeInsets.symmetric(horizontal: 20.0),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(15),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: Center(
+                              child: Text(groups[index]?.name ?? ''),
                             ),
-                            child: Text(groups[index]!.name!),
                           ),
                         ),
                         pageBuilder: (context, index) =>
@@ -167,195 +198,152 @@ class _PodcastManageState extends State<PodcastManage>
                               featureId: configurePodcast,
                               tapTarget: Text(s.podcast(1)),
                               title: s.featureDiscoveryGroupPodcast,
-                              backgroundColor: Colors.cyan[600],
-                              buttonColor: Colors.cyan[500],
+                              backgroundColor: context.accentColor,
+                              buttonColor: context.accentColor,
                               description: s.featureDiscoveryGroupPodcastDes,
                               child: PodcastGroupList(
                                 group: groups[index],
-                                key: ValueKey<String?>(groups[index]!.name),
+                                key: ValueKey<String>(groups[index]!.id),
                               ),
                             ),
-                        onPositionChange: (value) =>
-                            // setState(() =>
-                            _index = value,
+                        onPositionChange: (value) {
+                          final next = (value ?? 0).clamp(0, groups.length - 1);
+                          if (next != _index && mounted) {
+                            setState(() => _index = next);
+                          }
+                        },
                       ),
                     ),
                     if (_showSetting)
                       Positioned.fill(
-                        top: 50,
                         child: AnimatedBuilder(
                           animation: _menuController,
                           builder: (context, _) => GestureDetector(
-                            onTap: () async {
-                              await _menuController.reverse();
-                              if (mounted) {
-                                setState(() => _showSetting = false);
-                              }
-                            },
-                            child: Container(
-                              color: context.background.withValues(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _closeSpeedDial,
+                            child: ColoredBox(
+                              color: Colors.black.withValues(
                                 alpha:
-                                    0.8 *
-                                    math.min(_menuController.value * 2, 1.0),
+                                    0.45 *
+                                    math.min(_menuController.value * 1.5, 1.0),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    Positioned(right: 30, bottom: 30, child: _saveButton()),
                     if (_showSetting)
-                      AnimatedBuilder(
-                        animation: _menuAnimation,
-                        builder: (context, child) => Positioned(
-                          right: 100 * _menuAnimation.value - 70,
-                          bottom: 100,
-                          child: child!,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: <Widget>[
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: () {
-                                  _menuController.reverse();
-                                  setState(() => _showSetting = false);
-                                  _index == 0
-                                      ? Fluttertoast.showToast(
-                                          msg: s.toastHomeGroupNotSupport,
-                                          gravity: ToastGravity.BOTTOM,
-                                        )
-                                      : showGeneralDialog(
-                                          context: context,
-                                          barrierDismissible: true,
-                                          barrierLabel:
-                                              MaterialLocalizations.of(context)
-                                                  .modalBarrierDismissLabel,
-                                          barrierColor: Colors.black54,
-                                          transitionDuration: const Duration(
-                                            milliseconds: 300,
-                                          ),
-                                          pageBuilder:
-                                              (
-                                                context,
-                                                animaiton,
-                                                secondaryAnimation,
-                                              ) => RenameGroup(
-                                                group: groups[_index!],
-                                              ),
-                                        );
-                                },
-                                child: Container(
-                                  height: 30.0,
-                                  decoration: BoxDecoration(
-                                    color: Colors.grey[700],
-                                    borderRadius: BorderRadius.circular(10.0),
-                                  ),
-                                  padding: EdgeInsets.symmetric(horizontal: 10),
-                                  child: Row(
-                                    children: <Widget>[
-                                      Icon(
-                                        Icons.text_fields,
-                                        color: Colors.white,
-                                        size: 15.0,
-                                      ),
-                                      Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: 5.0,
-                                        ),
-                                      ),
-                                      Text(
-                                        context.s.editGroupName,
-                                        style: TextStyle(color: Colors.white),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            SizedBox(height: 20),
-                            Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                onTap: () {
-                                  _menuController.reverse();
-                                  setState(() => _showSetting = false);
-                                  _index == 0
-                                      ? Fluttertoast.showToast(
-                                          msg: s.toastHomeGroupNotSupport,
-                                          gravity: ToastGravity.BOTTOM,
-                                        )
-                                      : generalDialog(
+                      Positioned(
+                        right: 24,
+                        bottom: 92 + bottomPadding,
+                        child: FadeTransition(
+                          opacity: _menuAnimation,
+                          child: SlideTransition(
+                            position: _slideAnimation,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: <Widget>[
+                                _speedDialPill(
+                                  icon: Icons.text_fields_rounded,
+                                  label: s.editGroupName,
+                                  foregroundColor: context.onSurface,
+                                  onTap: () {
+                                    _menuController.reverse();
+                                    setState(() => _showSetting = false);
+                                    if (safeIndex == 0) {
+                                      Fluttertoast.showToast(
+                                        msg: s.toastHomeGroupNotSupport,
+                                        gravity: ToastGravity.BOTTOM,
+                                      );
+                                    } else {
+                                      showGeneralDialog(
+                                        context: context,
+                                        barrierDismissible: true,
+                                        barrierLabel: MaterialLocalizations.of(
                                           context,
-                                          title: Text(s.removeConfirm),
-                                          content: Text(s.groupRemoveConfirm),
-                                          actions: <Widget>[
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.of(context).pop(),
-                                              child: Text(
-                                                context.s.cancel,
-                                                style: TextStyle(
-                                                  color: Colors.grey[600],
-                                                ),
-                                              ),
+                                        ).modalBarrierDismissLabel,
+                                        barrierColor: Colors.black54,
+                                        transitionDuration: const Duration(
+                                          milliseconds: 220,
+                                        ),
+                                        pageBuilder:
+                                            (
+                                              context,
+                                              animation,
+                                              secondaryAnimation,
+                                            ) => RenameGroup(
+                                              group: groups[safeIndex],
                                             ),
-                                            TextButton(
-                                              onPressed: () {
-                                                if (_index ==
-                                                    groupList.groups.length -
-                                                        1) {
-                                                  setState(() {
-                                                    _index = _index! - 1;
-                                                  });
-                                                  groupList.delGroup(
-                                                    groups[_index! + 1]!,
-                                                  );
-                                                } else {
-                                                  groupList.delGroup(
-                                                    groups[_index!]!,
-                                                  );
-                                                }
-                                                Navigator.of(context).pop();
-                                              },
-                                              child: Text(
-                                                context.s.confirm,
-                                                style: TextStyle(
-                                                  color: Colors.red,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        );
-                                },
-                                child: Container(
-                                  height: 30,
-                                  decoration: BoxDecoration(
-                                    color: Colors.grey[700],
-                                    borderRadius: BorderRadius.circular(10.0),
-                                  ),
-                                  padding: EdgeInsets.symmetric(horizontal: 10),
-                                  child: Row(
-                                    children: <Widget>[
-                                      Icon(
-                                        Icons.delete,
-                                        color: Colors.red,
-                                        size: 15.0,
-                                      ),
-                                      SizedBox(width: 10),
-                                      Text(
-                                        s.remove,
-                                        style: TextStyle(color: Colors.red),
-                                      ),
-                                    ],
-                                  ),
+                                      );
+                                    }
+                                  },
                                 ),
-                              ),
+                                const SizedBox(height: 12),
+                                _speedDialPill(
+                                  icon: Icons.delete_outline_rounded,
+                                  label: s.remove,
+                                  foregroundColor: context.error,
+                                  onTap: () {
+                                    _menuController.reverse();
+                                    setState(() => _showSetting = false);
+                                    if (safeIndex == 0) {
+                                      Fluttertoast.showToast(
+                                        msg: s.toastHomeGroupNotSupport,
+                                        gravity: ToastGravity.BOTTOM,
+                                      );
+                                    } else {
+                                      generalDialog(
+                                        context,
+                                        title: Text(s.removeConfirm),
+                                        content: Text(s.groupRemoveConfirm),
+                                        actions: <Widget>[
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.of(context).pop(),
+                                            child: Text(
+                                              s.cancel,
+                                              style: TextStyle(
+                                                color: context.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ),
+                                          TextButton(
+                                            onPressed: () {
+                                              final target = groups[safeIndex]!;
+                                              if (safeIndex ==
+                                                  groupList.groups.length - 1) {
+                                                setState(() {
+                                                  _index = math.max(
+                                                    0,
+                                                    safeIndex - 1,
+                                                  );
+                                                });
+                                              }
+                                              groupList.delGroup(target);
+                                              Navigator.of(context).pop();
+                                            },
+                                            child: Text(
+                                              s.confirm,
+                                              style: TextStyle(
+                                                color: context.error,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    }
+                                  },
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ),
                       ),
+                    Positioned(
+                      right: 24,
+                      bottom: 24 + bottomPadding,
+                      child: _saveButton(groupList, safeIndex),
+                    ),
                   ],
                 );
               },
@@ -366,88 +354,76 @@ class _PodcastManageState extends State<PodcastManage>
     );
   }
 
-  Widget _saveButton() {
+  Widget _saveButton(GroupList groupList, int safeIndex) {
     final s = context.s;
-    return Consumer<GroupList>(
-      builder: (_, groupList, _) {
-        if (groupList.orderChanged.contains(groupList.groups[_index!])) {
-          _controller.forward();
-        } else if (_animation.value > 0) {
-          _controller.reverse();
-        }
-        return featureDiscoveryOverlay(
-          context,
-          featureId: configureGroup,
-          tapTarget: Icon(Icons.menu),
-          title: s.featureDiscoveryEditGroup,
-          backgroundColor: Colors.cyan[600],
-          description: s.featureDiscoveryEditGroupDes,
-          buttonColor: Colors.cyan[500],
-          child: RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _animation,
-              builder: (context, _) {
-                final fraction = _animation.value;
-                return Transform(
-                  alignment: FractionalOffset.center,
-                  transform: Matrix4.identity()
-                    ..setEntry(3, 2, 0.001)
-                    ..rotateY(math.pi * fraction),
-                  child: InkWell(
-                    onTap: () async {
-                      if (fraction == 0) {
-                        !_showSetting
-                            ? _menuController.forward()
-                            : await _menuController.reverse();
-                        if (mounted) {
-                          setState(() {
-                            _showSetting = !_showSetting;
-                          });
-                        }
-                      } else {
-                        groupList.saveOrder(groupList.groups[_index!]);
-                        groupList.drlFromOrderChanged(
-                          groupList.groups[_index!]!.name,
-                        );
-                        Fluttertoast.showToast(
-                          msg: context.s.toastSettingSaved,
-                          gravity: ToastGravity.BOTTOM,
-                        );
-                        _controller.reverse();
-                      }
-                    },
-                    child: Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        color: fraction > 0.5
-                            ? Colors.red
-                            : context.accentColor,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.grey[700]!.withValues(alpha: 0.5),
-                            blurRadius: 1,
-                            offset: Offset(1, 1),
-                          ),
-                        ],
+    final currentGroup = groupList.groups[safeIndex];
+    final hasOrderChanges = groupList.orderChanged.contains(currentGroup);
+    final bgColor = hasOrderChanges ? context.error : context.accentColor;
+    final fgColor = hasOrderChanges
+        ? context.colorScheme.onError
+        : context.onPrimary;
+
+    return featureDiscoveryOverlay(
+      context,
+      featureId: configureGroup,
+      tapTarget: const Icon(Icons.menu),
+      title: s.featureDiscoveryEditGroup,
+      backgroundColor: context.accentColor,
+      description: s.featureDiscoveryEditGroupDes,
+      buttonColor: context.accentColor,
+      child: Material(
+        color: bgColor,
+        shape: const CircleBorder(),
+        elevation: 4,
+        shadowColor: Colors.black38,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () async {
+            if (!hasOrderChanges) {
+              if (!_showSetting) {
+                setState(() => _showSetting = true);
+                _menuController.forward();
+              } else {
+                await _closeSpeedDial();
+              }
+            } else {
+              groupList.saveOrder(currentGroup);
+              groupList.drlFromOrderChanged(currentGroup!.name);
+              Fluttertoast.showToast(
+                msg: s.toastSettingSaved,
+                gravity: ToastGravity.BOTTOM,
+              );
+            }
+          },
+          child: SizedBox(
+            width: 56,
+            height: 56,
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: ScaleTransition(scale: animation, child: child),
+                ),
+                child: hasOrderChanges
+                    ? Icon(
+                        LineIcons.save,
+                        key: const ValueKey('save'),
+                        color: fgColor,
+                        size: 26,
+                      )
+                    : AnimatedIcon(
+                        key: const ValueKey('menu'),
+                        color: fgColor,
+                        icon: AnimatedIcons.menu_close,
+                        progress: _menuController,
                       ),
-                      alignment: Alignment.center,
-                      child: fraction > 0.5
-                          ? Icon(LineIcons.save, color: Colors.white)
-                          : AnimatedIcon(
-                              color: Colors.white,
-                              icon: AnimatedIcons.menu_close,
-                              progress: _menuController,
-                            ),
-                    ),
-                  ),
-                );
-              },
+              ),
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -460,108 +436,115 @@ class AddGroup extends StatefulWidget {
 }
 
 class _AddGroupState extends State<AddGroup> {
-  TextEditingController? _controller;
-  String? _newGroup;
-  int? _error;
+  late final TextEditingController _controller;
+  String _newGroup = '';
+  int _error = 0;
 
   @override
   void initState() {
     super.initState();
-    _error = 0;
     _controller = TextEditingController();
   }
 
   @override
   void dispose() {
-    _controller!.dispose();
+    _controller.dispose();
     super.dispose();
+  }
+
+  void _submit(GroupList groupList) {
+    final trimmed = _newGroup.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _error = 2);
+      return;
+    }
+    final existingNames = groupList.groups.map((e) => e?.name).toList();
+    if (existingNames.contains(trimmed)) {
+      setState(() => _error = 1);
+      return;
+    }
+    groupList.addGroup(PodcastGroup(trimmed));
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    var groupList = Provider.of<GroupList>(context, listen: false);
-    List list = groupList.groups.map((e) => e!.name).toList();
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor:
-            Theme.of(context).brightness == Brightness.light
-            ? Color.fromRGBO(113, 113, 113, 1)
-            : Color.fromRGBO(5, 5, 5, 1),
-      ),
-      child: SafeArea(
-        top: false,
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+    final groupList = Provider.of<GroupList>(context, listen: false);
+    return SafeArea(
+      top: false,
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        elevation: 2,
+        contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+        titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(
+              s.cancel,
+              style: TextStyle(color: context.onSurfaceVariant),
+            ),
           ),
-          elevation: 1,
-          contentPadding: EdgeInsets.symmetric(horizontal: 20),
-          titlePadding: EdgeInsets.all(20),
-          actionsPadding: EdgeInsets.zero,
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(s.cancel, style: TextStyle(color: Colors.grey[600])),
+          TextButton(
+            onPressed: () => _submit(groupList),
+            child: Text(
+              s.confirm,
+              style: TextStyle(color: context.accentColor),
             ),
-            TextButton(
-              onPressed: () async {
-                if (list.contains(_newGroup)) {
-                  setState(() => _error = 1);
-                } else {
-                  groupList.addGroup(PodcastGroup(_newGroup));
-                  Navigator.of(context).pop();
-                }
-              },
-              child: Text(
-                s.confirm,
-                style: TextStyle(color: context.accentColor),
-              ),
-            ),
-          ],
-          title: SizedBox(width: context.width - 160, child: Text(s.newGroup)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              TextField(
-                decoration: InputDecoration(
-                  contentPadding: EdgeInsets.symmetric(horizontal: 10),
-                  hintText: s.newGroup,
-                  hintStyle: TextStyle(fontSize: 18),
-                  filled: true,
-                  focusedBorder: UnderlineInputBorder(
-                    borderSide: BorderSide(
-                      color: context.accentColor,
-                      width: 2.0,
-                    ),
-                  ),
-                  enabledBorder: UnderlineInputBorder(
-                    borderSide: BorderSide(
-                      color: context.accentColor,
-                      width: 2.0,
-                    ),
+          ),
+        ],
+        title: SizedBox(width: context.width - 160, child: Text(s.newGroup)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            TextField(
+              decoration: InputDecoration(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                hintText: s.newGroup,
+                filled: true,
+                focusedBorder: UnderlineInputBorder(
+                  borderSide: BorderSide(
+                    color: context.accentColor,
+                    width: 2.0,
                   ),
                 ),
-                cursorRadius: Radius.circular(2),
-                autofocus: true,
-                maxLines: 1,
-                controller: _controller,
-                onChanged: (value) {
-                  _newGroup = value;
-                },
+                enabledBorder: UnderlineInputBorder(
+                  borderSide: BorderSide(
+                    color: context.outlineVariant,
+                    width: 1.5,
+                  ),
+                ),
               ),
-              Container(
-                alignment: Alignment.centerLeft,
-                child: (_error == 1)
-                    ? Text(
-                        s.groupExisted,
-                        style: TextStyle(color: Colors.red[400]),
-                      )
-                    : Center(),
+              cursorRadius: const Radius.circular(2),
+              autofocus: true,
+              maxLines: 1,
+              textInputAction: TextInputAction.done,
+              controller: _controller,
+              onChanged: (value) {
+                _newGroup = value;
+                if (_error != 0) {
+                  setState(() => _error = 0);
+                }
+              },
+              onSubmitted: (_) => _submit(groupList),
+            ),
+            if (_error != 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  _error == 1 ? s.groupExisted : s.playlistNameEmpty,
+                  style: context.textTheme.bodySmall?.copyWith(
+                    color: context.error,
+                  ),
+                ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );

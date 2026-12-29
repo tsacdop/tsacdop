@@ -7,7 +7,6 @@ import 'package:flutter_downloader/flutter_downloader.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:material_ui/material_ui.dart' as material_ui;
 import 'package:provider/provider.dart';
-import 'package:tuple/tuple.dart';
 
 import 'generated/l10n.dart';
 import 'home/home.dart';
@@ -82,6 +81,7 @@ ThemeData? _cachedLightBaseTheme;
 ThemeData? _cachedLightResolvedTheme;
 material_ui.ColorScheme? _cachedDarkDynamicSource;
 ThemeData? _cachedDarkBaseTheme;
+bool? _cachedDarkRealDark;
 ThemeData? _cachedDarkResolvedTheme;
 
 ThemeData _resolveDynamicTheme(
@@ -89,19 +89,24 @@ ThemeData _resolveDynamicTheme(
   material_ui.ColorScheme? dynamicScheme, {
   required bool useWallpaperTheme,
   required bool isDark,
+  bool isRealDark = false,
 }) {
   if (!useWallpaperTheme || dynamicScheme == null) return baseTheme;
   if (isDark) {
     if (_cachedDarkResolvedTheme != null &&
         identical(_cachedDarkBaseTheme, baseTheme) &&
-        _cachedDarkDynamicSource == dynamicScheme) {
+        _cachedDarkDynamicSource == dynamicScheme &&
+        _cachedDarkRealDark == isRealDark) {
       return _cachedDarkResolvedTheme!;
     }
-    final resolved = baseTheme.copyWith(
-      colorScheme: _toFlutterColorScheme(dynamicScheme),
+    final resolved = SettingState.buildThemeFromScheme(
+      _toFlutterColorScheme(dynamicScheme),
+      isRealDark: isRealDark,
+      preserveDynamicSurfaces: true,
     );
     _cachedDarkBaseTheme = baseTheme;
     _cachedDarkDynamicSource = dynamicScheme;
+    _cachedDarkRealDark = isRealDark;
     _cachedDarkResolvedTheme = resolved;
     return resolved;
   } else {
@@ -110,8 +115,10 @@ ThemeData _resolveDynamicTheme(
         _cachedLightDynamicSource == dynamicScheme) {
       return _cachedLightResolvedTheme!;
     }
-    final resolved = baseTheme.copyWith(
-      colorScheme: _toFlutterColorScheme(dynamicScheme),
+    final resolved = SettingState.buildThemeFromScheme(
+      _toFlutterColorScheme(dynamicScheme),
+      isRealDark: false,
+      preserveDynamicSurfaces: true,
     );
     _cachedLightBaseTheme = baseTheme;
     _cachedLightDynamicSource = dynamicScheme;
@@ -162,38 +169,48 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return Selector<
       SettingState,
-      Tuple4<ThemeMode?, ThemeData, ThemeData, bool?>
+      ({
+        ThemeMode? theme,
+        ThemeData lightTheme,
+        ThemeData darkTheme,
+        bool useWallpaperTheme,
+        bool realDark,
+        Locale? locale,
+      })
     >(
-      selector: (_, setting) => Tuple4(
-        setting.theme,
-        setting.lightTheme,
-        setting.darkTheme,
-        setting.useWallpaperTheme,
+      selector: (_, setting) => (
+        theme: setting.theme,
+        lightTheme: setting.lightTheme,
+        darkTheme: setting.darkTheme,
+        useWallpaperTheme: setting.useWallpaperTheme ?? false,
+        realDark: setting.realDark ?? false,
+        locale: setting.locale,
       ),
       builder: (_, data, child) {
-        final useWallpaperTheme = data.item4!;
         return FeatureDiscovery(
           child: DynamicColorBuilder(
             builder: (lightDynamic, darkDynamic) {
               final lightTheme = _resolveDynamicTheme(
-                data.item2,
+                data.lightTheme,
                 lightDynamic,
-                useWallpaperTheme: useWallpaperTheme,
+                useWallpaperTheme: data.useWallpaperTheme,
                 isDark: false,
               );
               final darkTheme = _resolveDynamicTheme(
-                data.item3,
+                data.darkTheme,
                 darkDynamic,
-                useWallpaperTheme: useWallpaperTheme,
+                useWallpaperTheme: data.useWallpaperTheme,
                 isDark: true,
+                isRealDark: data.realDark,
               );
               final setting = context.read<SettingState>();
               return MaterialApp(
-                themeMode: data.item1,
+                themeMode: data.theme,
                 debugShowCheckedModeBanner: false,
                 title: 'Tsacdop',
                 theme: lightTheme,
                 darkTheme: darkTheme,
+                locale: data.locale,
                 localizationsDelegates: const [
                   S.delegate,
                   GlobalMaterialLocalizations.delegate,
@@ -201,9 +218,9 @@ class MyApp extends StatelessWidget {
                   GlobalCupertinoLocalizations.delegate,
                 ],
                 supportedLocales: S.delegate.supportedLocales,
-                home: setting.showIntro!
+                home: (setting.showIntro ?? false)
                     ? SlideIntro(goto: Goto.home)
-                    : setting.openPlaylistDefault!
+                    : (setting.openPlaylistDefault ?? false)
                     ? PlaylistHome()
                     : Home(),
               );

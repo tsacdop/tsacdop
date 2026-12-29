@@ -11,22 +11,31 @@ import '../generated/l10n.dart';
 
 extension ContextExtension on BuildContext {
   ColorScheme get colorScheme => Theme.of(this).colorScheme;
-  Color get accentColor => Theme.of(this).colorScheme.primary;
-  Color get primaryColor => Theme.of(this).colorScheme.onPrimary;
-  Color get priamryContainer => Theme.of(this).colorScheme.primaryContainer;
-  Color get onPrimary => Theme.of(this).colorScheme.onPrimary;
-  Color get background => Theme.of(this).colorScheme.surface;
+  Color get accentColor => colorScheme.primary;
+  Color get primaryColor => brightness == Brightness.light
+      ? colorScheme.surfaceContainerLowest
+      : colorScheme.surfaceContainerLow;
+  Color get priamryContainer => colorScheme.primaryContainer;
+  Color get onPrimary => colorScheme.onPrimary;
+  Color get background => colorScheme.surface;
+  Color get surfaceContainer => colorScheme.surfaceContainer;
+  Color get surfaceContainerLow => colorScheme.surfaceContainerLow;
+  Color get surfaceContainerHigh => colorScheme.surfaceContainerHigh;
+  Color get surfaceContainerHighest => colorScheme.surfaceContainerHighest;
+  Color get onSurface => colorScheme.onSurface;
+  Color get onSurfaceVariant => colorScheme.onSurfaceVariant;
+  Color get outlineVariant => colorScheme.outlineVariant;
   Color get tertiary => colorScheme.tertiary;
   Color get tertiaryContainer => colorScheme.tertiaryContainer;
   Color get onTertiary => colorScheme.onTertiary;
   Color get secondary => colorScheme.secondary;
   Color get onsecondary => colorScheme.onSecondary;
   Color get error => colorScheme.error;
-  Color get primaryColorDark => Theme.of(this).primaryColorDark;
-  Color get textColor => textTheme.bodyLarge!.color!;
+  Color get primaryColorDark => colorScheme.surfaceContainerHighest;
+  Color get textColor => colorScheme.onSurface;
   Color get dialogBackgroundColor =>
       Theme.of(this).dialogTheme.backgroundColor ??
-      Theme.of(this).colorScheme.surface;
+      colorScheme.surfaceContainerHigh;
   Brightness get brightness => Theme.of(this).brightness;
   Brightness get iconBrightness =>
       brightness == Brightness.dark ? Brightness.light : Brightness.dark;
@@ -35,10 +44,12 @@ extension ContextExtension on BuildContext {
   double get paddingTop => MediaQuery.of(this).padding.top;
   TextTheme get textTheme => Theme.of(this).textTheme;
   SystemUiOverlayStyle get overlay => SystemUiOverlayStyle(
-    statusBarColor: background,
+    statusBarColor: Colors.transparent,
     statusBarIconBrightness: iconBrightness,
-    systemNavigationBarColor: background,
+    statusBarBrightness: brightness,
+    systemNavigationBarColor: Colors.transparent,
     systemNavigationBarIconBrightness: iconBrightness,
+    systemNavigationBarContrastEnforced: false,
   );
   S get s => S.of(this);
 }

@@ -52,14 +52,15 @@ class _DropdownMenuPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final selectedItemOffset = getSelectedItemOffset!();
+    final maxTop = math.max(0.0, size.height - _kMenuItemHeight);
     final top = Tween<double>(
-      begin: selectedItemOffset.clamp(0.0, size.height - _kMenuItemHeight),
+      begin: selectedItemOffset.clamp(0.0, maxTop),
       end: 0.0,
     );
 
     final bottom = Tween<double>(
       begin: (top.begin! + _kMenuItemHeight).clamp(
-        _kMenuItemHeight,
+        math.min(_kMenuItemHeight, size.height),
         size.height,
       ),
       end: size.height,
@@ -247,6 +248,13 @@ class _DropdownMenuState<T> extends State<_DropdownMenu<T>> {
   }
 
   @override
+  void dispose() {
+    _fadeOpacity.dispose();
+    _resize?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     // The menu is shown in three stages (unit timing in brackets):
     // [0s - 0.25s] - Fade in a rect-sized menu container with the selected item.
@@ -274,7 +282,9 @@ class _DropdownMenuState<T> extends State<_DropdownMenu<T>> {
       opacity: _fadeOpacity,
       child: CustomPaint(
         painter: _DropdownMenuPainter(
-          color: widget.dropdownColor ?? Theme.of(context).canvasColor,
+          color:
+              widget.dropdownColor ??
+              Theme.of(context).colorScheme.surfaceContainerHigh,
           elevation: route.elevation,
           selectedIndex: route.selectedIndex,
           resize: _resize,
@@ -282,22 +292,26 @@ class _DropdownMenuState<T> extends State<_DropdownMenu<T>> {
           // be retrieved at paint time (after layout), not at build time.
           getSelectedItemOffset: () => route.getItemOffset(route.selectedIndex),
         ),
-        child: Semantics(
-          scopesRoute: true,
-          namesRoute: true,
-          explicitChildNodes: true,
-          label: localizations.popupMenuLabel,
-          child: Material(
-            type: MaterialType.transparency,
-            textStyle: route.style,
-            child: ScrollConfiguration(
-              behavior: const _DropdownScrollBehavior(),
-              child: Scrollbar(
-                child: ListView(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10.0),
+          child: Semantics(
+            scopesRoute: true,
+            namesRoute: true,
+            explicitChildNodes: true,
+            label: localizations.popupMenuLabel,
+            child: Material(
+              type: MaterialType.transparency,
+              textStyle: route.style,
+              child: ScrollConfiguration(
+                behavior: const _DropdownScrollBehavior(),
+                child: Scrollbar(
                   controller: widget.route!.scrollController,
-                  padding: kMaterialListPadding,
-                  shrinkWrap: true,
-                  children: children,
+                  child: ListView(
+                    controller: widget.route!.scrollController,
+                    padding: kMaterialListPadding,
+                    shrinkWrap: true,
+                    children: children,
+                  ),
                 ),
               ),
             ),
@@ -1467,9 +1481,12 @@ class _MyDropdownButtonState<T> extends State<MyDropdownButton<T>>
                 widget.underline ??
                 Container(
                   height: 1.0,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     border: Border(
-                      bottom: BorderSide(color: Color(0xFFBDBDBD), width: 0.0),
+                      bottom: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                        width: 0.0,
+                      ),
                     ),
                   ),
                 ),
@@ -1484,9 +1501,9 @@ class _MyDropdownButtonState<T> extends State<MyDropdownButton<T>>
         canRequestFocus: _enabled,
         focusNode: focusNode,
         autofocus: widget.autofocus,
-        child: GestureDetector(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8.0),
           onTap: _enabled ? _handleTap : null,
-          behavior: HitTestBehavior.opaque,
           child: result,
         ),
       ),

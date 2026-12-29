@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:developer' as developer;
 
 import 'package:flutter/material.dart' hide MenuBar;
@@ -8,9 +7,9 @@ import 'package:provider/provider.dart';
 import 'package:tsacdop/episodes/menu_bar.dart';
 import 'package:tsacdop/episodes/shownote.dart';
 import 'package:tsacdop/util/helpers.dart';
-import 'package:tuple/tuple.dart';
 
 import '../home/audioplayer.dart';
+import '../home/resume_playback.dart';
 import '../local_storage/sqflite_localpodcast.dart';
 import '../state/audio_state.dart';
 import '../type/episodebrief.dart';
@@ -35,51 +34,42 @@ class EpisodeDetail extends StatefulWidget {
 }
 
 class _EpisodeDetailState extends State<EpisodeDetail> {
-  final textstyle = TextStyle(fontSize: 15.0, color: Colors.black);
   final GlobalKey<AudioPanelState> _playerKey = GlobalKey<AudioPanelState>();
   bool _isPlayerExpanded = false;
-  double? downloadProgress;
 
-  /// Show page title.
-  late bool _showTitle;
-  late bool _showMenu;
-  String? path;
+  /// Show episode title in AppBar once scrolled past header title.
+  bool _showTitle = false;
+  bool _showMenu = true;
   late Future<PlayHistory> _positionFuture;
+  late final ScrollController _controller;
 
   Future<PlayHistory> _getPosition(EpisodeBrief episode) async {
     final dbHelper = DBHelper();
-    return await dbHelper.getPosition(episode);
+    return dbHelper.getPosition(episode);
   }
 
-  late ScrollController _controller;
   void _scrollListener() {
-    if (_controller.position.userScrollDirection == ScrollDirection.reverse) {
+    if (!_controller.hasClients) return;
+    final direction = _controller.position.userScrollDirection;
+    if (direction == ScrollDirection.reverse) {
       if (_showMenu && mounted) {
-        setState(() {
-          _showMenu = false;
-        });
+        setState(() => _showMenu = false);
       }
-    }
-    if (_controller.position.userScrollDirection == ScrollDirection.forward) {
+    } else if (direction == ScrollDirection.forward) {
       if (!_showMenu && mounted) {
-        setState(() {
-          _showMenu = true;
-        });
+        setState(() => _showMenu = true);
       }
     }
-    if (_controller.offset > context.textTheme.headlineSmall!.fontSize!) {
-      if (!_showTitle) setState(() => _showTitle = true);
-    } else if (_showTitle)
-      setState(() => _showTitle = false);
+    final shouldShowTitle = _controller.offset > 56;
+    if (shouldShowTitle != _showTitle && mounted) {
+      setState(() => _showTitle = shouldShowTitle);
+    }
   }
 
   @override
   void initState() {
     super.initState();
-    _showMenu = true;
-    _showTitle = false;
-    _controller = ScrollController();
-    _controller.addListener(_scrollListener);
+    _controller = ScrollController()..addListener(_scrollListener);
     _positionFuture = _getPosition(widget.episodeItem!);
   }
 
@@ -99,25 +89,65 @@ class _EpisodeDetailState extends State<EpisodeDetail> {
     super.dispose();
   }
 
+  String _formatDuration(BuildContext context, int durationSeconds) {
+    if (durationSeconds < 60) {
+      return '${durationSeconds}s';
+    }
+    return context.s.minsCount(durationSeconds ~/ 60);
+  }
+
+  String _formatSize(int bytes) {
+    if (bytes < 1000000) {
+      final kb = (bytes / 1000).round();
+      return '${kb < 1 ? 1 : kb} KB';
+    }
+    return '${bytes ~/ 1000000} MB';
+  }
+
+  Widget _metaChip({
+    required Color backgroundColor,
+    required Color foregroundColor,
+    required String label,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      child: Text(
+        label,
+        style: context.textTheme.labelMedium?.copyWith(
+          color: foregroundColor,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
+    final episode = widget.episodeItem!;
     final audio = context.read<AudioPlayerNotifier>();
-    final headerColor = widget.episodeItem!.cardColor(context);
-    final statusBarIconBrightness =
-        ThemeData.estimateBrightnessForColor(headerColor) == Brightness.dark
-        ? Brightness.light
-        : Brightness.dark;
+    final headerColor = episode.cardColor(context);
+    final isHeaderDark =
+        ThemeData.estimateBrightnessForColor(headerColor) == Brightness.dark;
+    final headerFg = isHeaderDark ? Colors.white : const Color(0xFF1A1C1E);
     final systemUiOverlayStyle = SystemUiOverlayStyle(
-      statusBarColor: Platform.isAndroid ? Colors.transparent : headerColor,
-      systemNavigationBarColor: headerColor,
+      statusBarColor: Colors.transparent,
+      statusBarBrightness: isHeaderDark ? Brightness.dark : Brightness.light,
+      statusBarIconBrightness: isHeaderDark
+          ? Brightness.light
+          : Brightness.dark,
+      systemNavigationBarColor: Colors.transparent,
       systemNavigationBarContrastEnforced: false,
       systemNavigationBarIconBrightness: context.iconBrightness,
-      statusBarBrightness: context.brightness,
-      statusBarIconBrightness: Platform.isAndroid
-          ? statusBarIconBrightness
-          : context.iconBrightness,
     );
+    final bottomViewPadding = MediaQuery.viewPaddingOf(context).bottom;
+    final duration = episode.duration ?? 0;
+    final enclosureLength = episode.enclosureLength ?? 0;
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: systemUiOverlayStyle,
       child: PopScope<void>(
@@ -130,234 +160,293 @@ class _EpisodeDetailState extends State<EpisodeDetail> {
         child: Scaffold(
           backgroundColor: context.background,
           body: SafeArea(
-            top: !Platform.isAndroid,
+            top: false,
+            bottom: false,
             child: Stack(
               children: <Widget>[
                 StretchingOverscrollIndicator(
                   axisDirection: AxisDirection.down,
-                  child: NestedScrollView(
-                    scrollDirection: Axis.vertical,
+                  child: CustomScrollView(
                     controller: _controller,
-                    headerSliverBuilder: (context, innerBoxScrolled) {
-                      return <Widget>[
-                        SliverAppBar(
-                          systemOverlayStyle: systemUiOverlayStyle,
-                          backgroundColor: widget.episodeItem!.cardColor(
-                            context,
-                          ),
-                          floating: true,
-                          pinned: true,
-                          scrolledUnderElevation: 0,
-                          title: _showTitle
+                    slivers: <Widget>[
+                      SliverAppBar(
+                        systemOverlayStyle: systemUiOverlayStyle,
+                        backgroundColor: headerColor,
+                        foregroundColor: headerFg,
+                        iconTheme: IconThemeData(color: headerFg),
+                        floating: false,
+                        pinned: true,
+                        scrolledUnderElevation: 0,
+                        elevation: 0,
+                        leading: const CustomBackButton(),
+                        title: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 180),
+                          child: _showTitle
                               ? Text(
-                                  widget.episodeItem?.title ?? '',
+                                  episode.title ?? '',
+                                  key: const ValueKey('epTitle'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
+                                  style: context.textTheme.titleMedium
+                                      ?.copyWith(
+                                        color: headerFg,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                 )
                               : Text(
-                                  widget.episodeItem!.feedTitle!,
+                                  episode.feedTitle ?? '',
+                                  key: const ValueKey('feedTitle'),
                                   maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    color: context.textColor.withValues(
-                                      alpha: 0.7,
-                                    ),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: context.textTheme.titleSmall?.copyWith(
+                                    color: headerFg.withValues(alpha: 0.78),
                                   ),
                                 ),
-                          leading: CustomBackButton(),
-                          elevation: 0,
                         ),
-                      ];
-                    },
-                    body: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 10,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
+                      ),
+                      SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                16,
+                                20,
+                                8,
+                              ),
                               child: Text(
-                                widget.episodeItem!.title!,
+                                episode.title ?? '',
                                 textAlign: TextAlign.left,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall,
+                                style: context.textTheme.headlineSmall
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.25,
+                                    ),
                               ),
                             ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-                            child: Row(
-                              children: [
-                                Text(
-                                  s.published(
-                                    formateDate(widget.episodeItem!.pubDate!),
-                                  ),
-                                  style: TextStyle(color: context.accentColor),
-                                ),
-                                SizedBox(width: 10),
-                                if (widget.episodeItem!.explicit == 1)
-                                  Text(
-                                    'E',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: context.error,
-                                    ),
-                                  ),
-                                Spacer(),
-                              ],
-                            ),
-                          ),
-                          Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 5,
-                            ),
-                            child: Row(
-                              children: <Widget>[
-                                if (widget.episodeItem!.duration != 0)
-                                  Container(
-                                    decoration: BoxDecoration(
-                                      color: context.secondary,
-                                      borderRadius: BorderRadius.all(
-                                        Radius.circular(16.0),
-                                      ),
-                                    ),
-                                    height: 30.0,
-                                    margin: EdgeInsets.only(right: 12.0),
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 10.0,
-                                    ),
-                                    alignment: Alignment.center,
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                              child: Row(
+                                children: [
+                                  Flexible(
                                     child: Text(
-                                      s.minsCount(
-                                        widget.episodeItem!.duration! ~/ 60,
+                                      s.published(
+                                        formateDate(episode.pubDate!),
                                       ),
-                                      style: TextStyle(
-                                        color: context.background,
-                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: context.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: context.accentColor,
+                                            fontWeight: FontWeight.w500,
+                                          ),
                                     ),
                                   ),
-                                if (widget.episodeItem!.enclosureLength !=
-                                        null &&
-                                    widget.episodeItem!.enclosureLength != 0)
-                                  Container(
-                                    decoration: BoxDecoration(
-                                      color: context.tertiary,
-                                      borderRadius: BorderRadius.all(
-                                        Radius.circular(16.0),
+                                  if (episode.explicit == 1) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
                                       ),
-                                    ),
-                                    height: 30.0,
-                                    margin: EdgeInsets.only(right: 12.0),
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 10.0,
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      '${widget.episodeItem!.enclosureLength! ~/ 1000000}MB',
-                                      style: TextStyle(
-                                        color: context.background,
+                                      decoration: BoxDecoration(
+                                        color:
+                                            context.colorScheme.errorContainer,
+                                        borderRadius: BorderRadius.circular(4),
                                       ),
-                                    ),
-                                  ),
-                                FutureBuilder<PlayHistory>(
-                                  future: _positionFuture,
-                                  builder: (context, snapshot) {
-                                    if (snapshot.hasError) {
-                                      developer.log(snapshot.error as String);
-                                    }
-                                    if (snapshot.hasData &&
-                                        snapshot.data!.seekValue! < 0.9 &&
-                                        snapshot.data!.seconds! > 10) {
-                                      return ButtonTheme(
-                                        height: 28,
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: 0,
-                                        ),
-                                        child: OutlinedButton(
-                                          style: OutlinedButton.styleFrom(
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(100.0),
-                                              side: BorderSide(
-                                                color: context.accentColor,
-                                              ),
+                                      child: Text(
+                                        'E',
+                                        style: context.textTheme.labelSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                              color: context
+                                                  .colorScheme
+                                                  .onErrorContainer,
                                             ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: <Widget>[
+                                  if (duration > 0)
+                                    _metaChip(
+                                      backgroundColor:
+                                          context.colorScheme.secondaryContainer,
+                                      foregroundColor: context
+                                          .colorScheme
+                                          .onSecondaryContainer,
+                                      label: _formatDuration(context, duration),
+                                    ),
+                                  if (enclosureLength > 0)
+                                    _metaChip(
+                                      backgroundColor:
+                                          context.colorScheme.tertiaryContainer,
+                                      foregroundColor: context
+                                          .colorScheme
+                                          .onTertiaryContainer,
+                                      label: _formatSize(enclosureLength),
+                                    ),
+                                  FutureBuilder<PlayHistory>(
+                                    future: _positionFuture,
+                                    builder: (context, snapshot) {
+                                      if (snapshot.hasError) {
+                                        developer.log(
+                                          snapshot.error.toString(),
+                                        );
+                                      }
+                                      final seekValue =
+                                          snapshot.data?.seekValue ?? 1.0;
+                                      final seconds =
+                                          snapshot.data?.seconds ?? 0;
+                                      if (snapshot.hasData &&
+                                          seekValue < 0.9 &&
+                                          seconds > 10) {
+                                        return OutlinedButton(
+                                          style: OutlinedButton.styleFrom(
+                                            foregroundColor:
+                                                context.accentColor,
+                                            side: BorderSide(
+                                              color: context.accentColor,
+                                            ),
+                                            minimumSize: const Size(0, 32),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 4,
+                                            ),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                            shape: const StadiumBorder(),
                                           ),
                                           onPressed: () => audio.episodeLoad(
-                                            widget.episodeItem,
-                                            startPosition:
-                                                (snapshot.data!.seconds! * 1000)
-                                                    .toInt(),
+                                            episode,
+                                            startPosition: seconds * 1000,
                                           ),
                                           child: Row(
+                                            mainAxisSize: MainAxisSize.min,
                                             children: [
                                               SizedBox(
-                                                width: 20,
-                                                height: 20,
+                                                width: 18,
+                                                height: 18,
                                                 child: CustomPaint(
                                                   painter: ListenedPainter(
-                                                    context.textColor,
+                                                    context.accentColor,
                                                     stroke: 2.0,
                                                   ),
                                                 ),
                                               ),
-                                              SizedBox(width: 5),
-                                              Text(
-                                                snapshot.data!.seconds!.toTime,
-                                              ),
+                                              const SizedBox(width: 6),
+                                              Text(seconds.toTime),
                                             ],
                                           ),
-                                        ),
-                                      );
-                                    } else {
-                                      return Center();
-                                    }
-                                  },
-                                ),
-                              ],
+                                        );
+                                      }
+                                      return const SizedBox.shrink();
+                                    },
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          ShowNote(episode: widget.episodeItem),
-                          Selector<
-                            AudioPlayerNotifier,
-                            Tuple2<bool, PlayerHeight?>
-                          >(
-                            selector: (_, audio) =>
-                                Tuple2(audio.playerRunning, audio.playerHeight),
-                            builder: (_, data, _) {
-                              final height =
-                                  kMinPlayerHeight[data.item2!.index];
-                              return SizedBox(height: data.item1 ? height : 0);
-                            },
-                          ),
-                        ],
+                            Divider(
+                              height: 1,
+                              indent: 20,
+                              endIndent: 20,
+                              color: context.outlineVariant.withValues(
+                                alpha: 0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            ShowNote(episode: episode),
+                            Selector<
+                              AudioPlayerNotifier,
+                              ({
+                                bool running,
+                                PlayerHeight? height,
+                                bool canResume,
+                              })
+                            >(
+                              selector: (_, audio) => (
+                                running: audio.playerRunning,
+                                height: audio.playerHeight,
+                                canResume: audio.canResume,
+                              ),
+                              builder: (_, data, _) {
+                                final playerBarHeight = data.running
+                                    ? kMinPlayerHeight[(data.height ??
+                                              PlayerHeight.short)
+                                          .index] as double
+                                    : (data.canResume
+                                          ? resumePlaybackHeight(context)
+                                          : 0.0);
+                                return SizedBox(
+                                  height:
+                                      56 +
+                                      playerBarHeight +
+                                      bottomViewPadding +
+                                      16,
+                                );
+                              },
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
-                Selector<AudioPlayerNotifier, Tuple2<bool, PlayerHeight?>>(
-                  selector: (_, audio) =>
-                      Tuple2(audio.playerRunning, audio.playerHeight),
+                Selector<
+                  AudioPlayerNotifier,
+                  ({bool running, PlayerHeight? height, bool canResume})
+                >(
+                  selector: (_, audio) => (
+                    running: audio.playerRunning,
+                    height: audio.playerHeight,
+                    canResume: audio.canResume,
+                  ),
                   builder: (_, data, _) {
-                    final height = kMinPlayerHeight[data.item2!.index];
-                    return Container(
+                    final playerBarHeight = data.running
+                        ? kMinPlayerHeight[(data.height ?? PlayerHeight.short)
+                                  .index]
+                              as double
+                        : (data.canResume
+                              ? resumePlaybackHeight(context)
+                              : 0.0);
+                    final hasPlayerBar = playerBarHeight > 0;
+                    final barBottomInset = hasPlayerBar
+                        ? 0.0
+                        : bottomViewPadding;
+                    final menuHeight = 56.0 + barBottomInset;
+                    return Align(
                       alignment: Alignment.bottomCenter,
-                      padding: EdgeInsets.only(bottom: data.item1 ? height : 0),
-                      child: AnimatedContainer(
-                        duration: Duration(milliseconds: 400),
-                        height: _showMenu ? 50 : 0,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.vertical,
-                          child: MenuBar(
-                            episodeItem: widget.episodeItem,
-                            heroTag: widget.heroTag,
-                            hide: widget.hide,
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: hasPlayerBar
+                              ? playerBarHeight + bottomViewPadding
+                              : 0,
+                        ),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutCubic,
+                          height: _showMenu ? menuHeight : 0,
+                          clipBehavior: Clip.hardEdge,
+                          decoration: const BoxDecoration(),
+                          child: OverflowBox(
+                            alignment: Alignment.topCenter,
+                            minHeight: menuHeight,
+                            maxHeight: menuHeight,
+                            child: MenuBar(
+                              episodeItem: episode,
+                              heroTag: widget.heroTag,
+                              hide: widget.hide,
+                              bottomPadding: barBottomInset,
+                            ),
                           ),
                         ),
                       ),
@@ -366,16 +455,15 @@ class _EpisodeDetailState extends State<EpisodeDetail> {
                 ),
                 Selector<AudioPlayerNotifier, EpisodeBrief?>(
                   selector: (_, audio) => audio.episode,
-                  builder: (_, data, _) => Container(
-                    child: PlayerWidget(
-                      playerKey: _playerKey,
-                      isPlayingPage: data == widget.episodeItem,
-                      onExpandedChanged: (expanded) {
-                        if (mounted && _isPlayerExpanded != expanded) {
-                          setState(() => _isPlayerExpanded = expanded);
-                        }
-                      },
-                    ),
+                  builder: (_, data, _) => PlayerWidget(
+                    playerKey: _playerKey,
+                    isPlayingPage: data == episode,
+                    collapsedBottomPadding: bottomViewPadding,
+                    onExpandedChanged: (expanded) {
+                      if (mounted && _isPlayerExpanded != expanded) {
+                        setState(() => _isPlayerExpanded = expanded);
+                      }
+                    },
                   ),
                 ),
               ],
