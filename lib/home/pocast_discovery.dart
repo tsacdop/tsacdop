@@ -571,28 +571,16 @@ class __TopPodcastListState extends State<_TopPodcastList> {
                 child: Padding(
                   padding: const EdgeInsets.only(top: 10.0, bottom: 24.0),
                   child: Center(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: context.accentColor),
-                        shape: const StadiumBorder(),
-                      ),
-                      onPressed: _loading
-                          ? null
-                          : () => setState(() {
-                              _loading = true;
-                              _page++;
-                              _searchFuture = _getTopPodcasts(
-                                genre: widget.genre!,
-                                page: _page,
-                              );
-                            }),
-                      child: _loading
-                          ? const SizedBox(
-                              height: 18,
-                              width: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(context.s.loadMore),
+                    child: LoadMoreButton(
+                      loading: _loading,
+                      onPressed: () => setState(() {
+                        _loading = true;
+                        _page++;
+                        _searchFuture = _getTopPodcasts(
+                          genre: widget.genre!,
+                          page: _page,
+                        );
+                      }),
                     ),
                   ),
                 ),

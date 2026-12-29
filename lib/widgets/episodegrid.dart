@@ -894,7 +894,7 @@ class _EpisodeGridItemState extends State<_EpisodeGridItem> {
           shape: RoundedRectangleBorder(
             borderRadius: _kCardBorderRadius,
             side: BorderSide(
-              color: context.outlineVariant.withValues(alpha: 0.5),
+              color: widget.color.withValues(alpha: 0.16),
               width: 1.0,
             ),
           ),

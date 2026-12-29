@@ -479,10 +479,10 @@ class _ScrollPodcastsState extends State<ScrollPodcasts>
                         ),
                         isScrollable: true,
                         tabAlignment: TabAlignment.start,
-                        overlayColor: WidgetStatePropertyAll<Color>(
-                          context.accentColor.withValues(alpha: 0.08),
+                        overlayColor: const WidgetStatePropertyAll<Color>(
+                          Colors.transparent,
                         ),
-                        splashBorderRadius: BorderRadius.circular(28),
+                        splashFactory: NoSplash.splashFactory,
                         tabs: currentGroup.podcasts.map<Widget>((podcastLocal) {
                           final color = podcastLocal.backgroudColor(context);
                           return Tab(

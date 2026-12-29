@@ -78,6 +78,26 @@ Color cachedBackgroundColor(
   return color;
 }
 
+Color _deriveCardColor(Color seedColor, Brightness brightness) {
+  final hsl = HSLColor.fromColor(seedColor);
+  final isChromatic = hsl.saturation > 0.12;
+  final tuned = hsl
+      .withSaturation(
+        isChromatic ? (hsl.saturation * 1.15).clamp(0.25, 0.85) : hsl.saturation,
+      )
+      .withLightness(0.48)
+      .toColor();
+  if (brightness == Brightness.light) {
+    final alpha = isChromatic ? 0.24 : 0.18;
+    return Color.alphaBlend(tuned.withValues(alpha: alpha), Colors.white);
+  }
+  final alpha = isChromatic ? 0.34 : 0.24;
+  return Color.alphaBlend(
+    tuned.withValues(alpha: alpha),
+    const Color(0xFF14161A),
+  );
+}
+
 Color cachedCardColor(
   String? primaryColor,
   Brightness brightness,
@@ -101,10 +121,7 @@ Color cachedCardColor(
   final key = (seedColor.toARGB32(), brightness);
   final cached = _cardColorCache[key];
   if (cached != null) return cached;
-  final color = ColorScheme.fromSeed(
-    seedColor: seedColor,
-    brightness: brightness,
-  ).primaryContainer;
+  final color = _deriveCardColor(seedColor, brightness);
   if (_cardColorCache.length >= _maxColorCacheEntries) {
     _cardColorCache.clear();
   }

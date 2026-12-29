@@ -28,6 +28,7 @@ import '../util/pageroute.dart';
 import '../widgets/audiopanel.dart';
 import '../widgets/custom_slider.dart';
 import '../widgets/custom_widget.dart';
+import '../widgets/image_cache_helper.dart';
 import 'resume_playback.dart';
 
 const List kMinsToSelect = [10, 15, 20, 25, 30, 45, 60, 70, 80, 90, 99];
@@ -284,64 +285,19 @@ class _MiniPanel extends StatelessWidget {
                                         height: 44,
                                         child: Center(
                                           child: buffering
-                                              ? SizedBox(
-                                                  width: 40,
-                                                  height: 40,
-                                                  child: Stack(
-                                                    alignment: Alignment.center,
-                                                    children: <Widget>[
-                                                      if (episode != null)
-                                                        SizedBox(
-                                                          width: 36,
-                                                          height: 36,
-                                                          child: CircleAvatar(
-                                                            backgroundColor:
-                                                                episode
-                                                                    .backgroudColor(
-                                                                      context,
-                                                                    ),
-                                                            backgroundImage:
-                                                                episode
-                                                                    .avatarImage,
-                                                          ),
-                                                        ),
-                                                      Container(
-                                                        width: 40,
-                                                        height: 40,
-                                                        decoration: BoxDecoration(
-                                                          shape:
-                                                              BoxShape.circle,
-                                                          color: Colors.black
-                                                              .withValues(
-                                                                alpha: 0.45,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                      const SizedBox(
-                                                        width: 18,
-                                                        height: 18,
-                                                        child:
-                                                            CircularProgressIndicator(
-                                                              strokeWidth: 2,
-                                                              color:
-                                                                  Colors.white,
-                                                            ),
-                                                      ),
-                                                    ],
-                                                  ),
+                                              ? ImageRotate(
+                                                  episodeItem: episode,
+                                                  size: 36,
+                                                  spinY: true,
                                                 )
                                               : playing && episode != null
-                                              ? OverflowBox(
-                                                  maxHeight: 52,
-                                                  child: RepaintBoundary(
-                                                    child: ImageRotate(
-                                                      episodeItem: episode,
-                                                    ),
-                                                  ),
+                                              ? ImageRotate(
+                                                  episodeItem: episode,
+                                                  size: 36,
                                                 )
                                               : SizedBox(
-                                                  width: 40,
-                                                  height: 40,
+                                                  width: 36,
+                                                  height: 36,
                                                   child: Stack(
                                                     alignment: Alignment.center,
                                                     children: <Widget>[
@@ -356,19 +312,22 @@ class _MiniPanel extends StatelessWidget {
                                                                       context,
                                                                     ),
                                                             backgroundImage:
-                                                                episode
-                                                                    .avatarImage,
+                                                                resizedEpisodeAvatar(
+                                                                  episode,
+                                                                  36,
+                                                                  context,
+                                                                ),
                                                           ),
                                                         ),
                                                       Container(
-                                                        width: 40,
-                                                        height: 40,
+                                                        width: 36,
+                                                        height: 36,
                                                         decoration: BoxDecoration(
                                                           shape:
                                                               BoxShape.circle,
                                                           color: Colors.black
                                                               .withValues(
-                                                                alpha: 0.45,
+                                                                alpha: 0.42,
                                                               ),
                                                         ),
                                                       ),
@@ -376,7 +335,7 @@ class _MiniPanel extends StatelessWidget {
                                                         Icons
                                                             .play_arrow_rounded,
                                                         color: Colors.white,
-                                                        size: 22,
+                                                        size: 20,
                                                       ),
                                                     ],
                                                   ),
@@ -1636,8 +1595,7 @@ class _ControlPanelState extends State<ControlPanel>
   late AnimationController _controller;
   late Animation<double> _animation;
   late Future<List<double>> _speedListFuture;
-  TabController? _tabController;
-  int _tabIndex = 0;
+  late final TabController _tabController;
   double? _draggingValue;
 
   Future<List<double>> _getSpeedList() async {
@@ -1649,12 +1607,7 @@ class _ControlPanelState extends State<ControlPanel>
   void initState() {
     super.initState();
     _speedListFuture = _getSpeedList();
-    _tabController = TabController(vsync: this, length: 3)
-      ..addListener(() {
-        if (_tabIndex != _tabController!.index) {
-          setState(() => _tabIndex = _tabController!.index);
-        }
-      });
+    _tabController = TabController(vsync: this, length: 3);
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 280),
@@ -1668,7 +1621,7 @@ class _ControlPanelState extends State<ControlPanel>
   @override
   void dispose() {
     _controller.dispose();
-    _tabController!.dispose();
+    _tabController.dispose();
     super.dispose();
   }
 
@@ -1969,69 +1922,99 @@ class _ControlPanelState extends State<ControlPanel>
     required double maxHeight,
     required double expandHeight,
   }) {
-    final denominator = math.max(1.0, expandHeight - maxHeight);
-    final rawFraction = ((height + 16.0 - maxHeight) / denominator).clamp(
-      0.0,
-      1.0,
-    );
-    final tabHorizontalPadding = math.max(0.0, context.width / 2 - 80.0);
+    final s = context.s;
+    final tabTooltips = <String>[
+      s.queue,
+      s.sleepTimer,
+      s.homeToprightMenuAbout,
+    ];
+
+    Widget buildTabIcon(int index, bool isActive, Color color) {
+      return switch (index) {
+        0 => Icon(
+          Icons.playlist_play_rounded,
+          size: 25,
+          color: color,
+        ),
+        1 => Transform.rotate(
+          angle: math.pi * 0.7,
+          child: Icon(
+            isActive ? Icons.brightness_2 : Icons.brightness_2_outlined,
+            size: 21,
+            color: color,
+          ),
+        ),
+        _ => Icon(
+          isActive ? Icons.library_books : Icons.library_books_outlined,
+          size: 20,
+          color: color,
+        ),
+      };
+    }
 
     return SafeArea(
       top: false,
       child: SizedBox(
         height: isExpanded ? 52.0 : 48.0,
         child: isExpanded
-            ? Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    height: 36,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: tabHorizontalPadding,
-                      ),
-                      child: TabBar(
-                        controller: _tabController,
-                        dividerColor: Colors.transparent,
-                        dividerHeight: 0,
-                        indicatorSize: TabBarIndicatorSize.label,
-                        labelColor: context.accentColor,
-                        unselectedLabelColor: context.onSurfaceVariant,
-                        indicator: const BoxDecoration(),
-                        tabs: [
-                          const SizedBox(
-                            height: 24,
-                            width: 24,
-                            child: Icon(Icons.playlist_play, size: 22),
-                          ),
-                          SizedBox(
-                            height: 24,
-                            width: 24,
-                            child: Transform.rotate(
-                              angle: math.pi * 0.7,
-                              child: const Icon(Icons.brightness_2, size: 18),
-                            ),
-                          ),
-                          const SizedBox(
-                            height: 24,
-                            width: 24,
-                            child: Icon(Icons.library_books, size: 18),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  CustomPaint(
-                    size: const Size(120, 5),
-                    painter: TabIndicator(
-                      index: _tabIndex,
-                      indicatorSize: 10,
-                      fraction: rawFraction,
-                      accentColor: context.accentColor,
-                      color: context.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+            ? AnimatedBuilder(
+                animation: _tabController.animation ?? _tabController,
+                builder: (context, _) {
+                  final animValue =
+                      _tabController.animation?.value ??
+                      _tabController.index.toDouble();
+                  final inactiveColor = context.onSurfaceVariant.withValues(
+                    alpha: 0.35,
+                  );
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 0; i < tabTooltips.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 14),
+                        Builder(
+                          builder: (context) {
+                            final t = (1.0 - (animValue - i).abs()).clamp(
+                              0.0,
+                              1.0,
+                            );
+                            final isActive = t >= 0.5;
+                            final iconColor = Color.lerp(
+                              inactiveColor,
+                              context.accentColor,
+                              t,
+                            )!;
+                            return Tooltip(
+                              message: tabTooltips[i],
+                              child: Material(
+                                type: MaterialType.transparency,
+                                shape: const CircleBorder(),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => _tabController.animateTo(i),
+                                  child: SizedBox(
+                                    width: 44,
+                                    height: 44,
+                                    child: Center(
+                                      child: Transform.scale(
+                                        scale: 1.0 + 0.1 * t,
+                                        child: buildTabIcon(
+                                          i,
+                                          isActive,
+                                          iconColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  );
+                },
               )
             : AnimatedBuilder(
                 animation: _animation,

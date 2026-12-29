@@ -379,16 +379,12 @@ class _RssResultState extends State<RssResult> {
                   itemCount: math.min(_loadItems + 1, items.length),
                   itemBuilder: (context, index) {
                     if (index == _loadItems && _loadItems < items.length) {
-                      return Container(
+                      return Padding(
                         padding: const EdgeInsets.only(top: 10.0, bottom: 20.0),
-                        alignment: Alignment.center,
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            side: BorderSide(color: context.accentColor),
-                            shape: const StadiumBorder(),
+                        child: Center(
+                          child: LoadMoreButton(
+                            onPressed: () => setState(() => _loadItems += 10),
                           ),
-                          child: Text(context.s.loadMore),
-                          onPressed: () => setState(() => _loadItems += 10),
                         ),
                       );
                     }
@@ -617,35 +613,16 @@ class __ListenNotesSearchState extends State<_ListenNotesSearch> {
                 child: Padding(
                   padding: const EdgeInsets.only(top: 12, bottom: 4),
                   child: Center(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: context.accentColor),
-                        disabledForegroundColor: context.accentColor.withValues(
-                          alpha: 0.38,
-                        ),
-                        shape: const StadiumBorder(),
-                      ),
-                      onPressed: _loading
-                          ? null
-                          : () => setState(() {
-                              _loading = true;
-                              _nextOffset = _offset;
-                              _searchFuture = _getListenNotesList(
-                                widget.query,
-                                _nextOffset,
-                              );
-                            }),
-                      child: _loading
-                          ? SizedBox(
-                              height: 18,
-                              width: 18,
-                              child: Platform.isIOS
-                                  ? const CupertinoActivityIndicator()
-                                  : const CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                            )
-                          : Text(context.s.loadMore),
+                    child: LoadMoreButton(
+                      loading: _loading,
+                      onPressed: () => setState(() {
+                        _loading = true;
+                        _nextOffset = _offset;
+                        _searchFuture = _getListenNotesList(
+                          widget.query,
+                          _nextOffset,
+                        );
+                      }),
                     ),
                   ),
                 ),
@@ -790,15 +767,9 @@ class __PodcastIndexSearchState extends State<_PodcastIndexSearch> {
                 child: Padding(
                   padding: const EdgeInsets.only(top: 12, bottom: 4),
                   child: Center(
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: context.accentColor),
-                        disabledForegroundColor: context.accentColor.withValues(
-                          alpha: 0.38,
-                        ),
-                        shape: const StadiumBorder(),
-                      ),
-                      onPressed: _loading || query.isEmpty
+                    child: LoadMoreButton(
+                      loading: _loading,
+                      onPressed: query.isEmpty
                           ? null
                           : () => setState(() {
                               _loading = true;
@@ -808,13 +779,6 @@ class __PodcastIndexSearchState extends State<_PodcastIndexSearch> {
                                 limit: _limit,
                               );
                             }),
-                      child: _loading
-                          ? const SizedBox(
-                              height: 18,
-                              width: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(context.s.loadMore),
                     ),
                   ),
                 ),
@@ -1121,35 +1085,21 @@ class _SearchResultDetailState extends State<SearchResultDetail>
             itemCount: content.length + (canLoadMore ? 1 : 0),
             itemBuilder: (context, index) {
               if (index == content.length) {
-                return Container(
+                return Padding(
                   padding: const EdgeInsets.only(top: 10.0, bottom: 24.0),
-                  alignment: Alignment.center,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide(color: context.accentColor),
-                      disabledForegroundColor: context.accentColor.withValues(
-                        alpha: 0.38,
-                      ),
-                      shape: const StadiumBorder(),
+                  child: Center(
+                    child: LoadMoreButton(
+                      loading: _loading,
+                      onPressed: () {
+                        setState(() {
+                          _loading = true;
+                          _searchFuture = _getListenNotesEpisodes(
+                            id: widget.onlinePodcast.id,
+                            nextEpisodeDate: _nextEpisdoeDate,
+                          );
+                        });
+                      },
                     ),
-                    onPressed: _loading
-                        ? null
-                        : () {
-                            setState(() {
-                              _loading = true;
-                              _searchFuture = _getListenNotesEpisodes(
-                                id: widget.onlinePodcast.id,
-                                nextEpisodeDate: _nextEpisdoeDate,
-                              );
-                            });
-                          },
-                    child: _loading
-                        ? const SizedBox(
-                            height: 18,
-                            width: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(context.s.loadMore),
                   ),
                 );
               }
@@ -1631,6 +1581,68 @@ class PodcastAvatar extends StatelessWidget {
             alignment: Alignment.center,
             color: context.surfaceContainerHighest,
             child: Icon(Icons.podcasts, color: context.onSurfaceVariant),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class LoadMoreButton extends StatelessWidget {
+  const LoadMoreButton({
+    required this.onPressed,
+    this.loading = false,
+    super.key,
+  });
+
+  final VoidCallback? onPressed;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = !loading && onPressed != null;
+    final fgColor = enabled
+        ? context.onSurface
+        : context.onSurfaceVariant.withValues(alpha: 0.5);
+    return Material(
+      color: context.surfaceContainerHigh,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: enabled ? onPressed : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (loading) ...[
+                SizedBox(
+                  height: 16,
+                  width: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: context.accentColor,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ] else ...[
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: context.onSurfaceVariant,
+                ),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                context.s.loadMore,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                  color: fgColor,
+                ),
+              ),
+            ],
           ),
         ),
       ),

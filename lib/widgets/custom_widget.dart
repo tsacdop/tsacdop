@@ -769,22 +769,46 @@ class _LineLoaderState extends State<LineLoader>
 
 class ImageRotate extends StatefulWidget {
   final EpisodeBrief? episodeItem;
-  const ImageRotate({this.episodeItem, super.key});
+  final double size;
+  final bool spinY;
+  const ImageRotate({
+    this.episodeItem,
+    this.size = 36,
+    this.spinY = false,
+    super.key,
+  });
   @override
   State<ImageRotate> createState() => _ImageRotateState();
 }
 
 class _ImageRotateState extends State<ImageRotate>
     with SingleTickerProviderStateMixin {
+  static const Curve _ySpinCurve = Interval(
+    0.0,
+    0.62,
+    curve: Cubic(0.76, 0.0, 0.24, 1.0),
+  );
   late AnimationController _controller;
+
+  Duration get _spinDuration =>
+      Duration(milliseconds: widget.spinY ? 1300 : 2400);
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: 2000),
-    )..repeat();
+    _controller = AnimationController(vsync: this, duration: _spinDuration)
+      ..repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant ImageRotate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.spinY != widget.spinY) {
+      _controller.duration = _spinDuration;
+      _controller
+        ..reset()
+        ..repeat();
+    }
   }
 
   @override
@@ -795,25 +819,51 @@ class _ImageRotateState extends State<ImageRotate>
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: RotationTransition(
-        turns: _controller,
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 10.0),
-          child: SizedBox(
-            width: 30,
-            height: 30,
-            child: CircleAvatar(
-              backgroundColor: widget.episodeItem!.backgroudColor(context),
+    final episode = widget.episodeItem;
+    final avatar = SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: episode != null
+          ? CircleAvatar(
+              backgroundColor: episode.backgroudColor(context),
               backgroundImage: resizedEpisodeAvatar(
-                widget.episodeItem!,
-                30,
+                episode,
+                widget.size,
                 context,
               ),
+            )
+          : CircleAvatar(
+              backgroundColor: context.surfaceContainerHighest,
+              child: Icon(
+                Icons.podcasts_rounded,
+                size: widget.size * 0.55,
+                color: context.onSurfaceVariant,
+              ),
             ),
-          ),
+    );
+
+    if (widget.spinY) {
+      return RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _controller,
+          child: avatar,
+          builder: (context, child) {
+            final t = _ySpinCurve.transform(_controller.value);
+            final angle = t * 2 * math.pi;
+            return Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, 0.002)
+                ..rotateY(angle),
+              child: child,
+            );
+          },
         ),
-      ),
+      );
+    }
+
+    return RepaintBoundary(
+      child: RotationTransition(turns: _controller, child: avatar),
     );
   }
 }

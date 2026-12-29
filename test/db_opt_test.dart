@@ -719,11 +719,11 @@ void main() {
       expect(podcast.avatarImage, same(backupAvatarImage));
     });
 
-    testWidgets('cardColor and backgroudColor match exact ColorScheme output', (tester) async {
+    testWidgets('cardColor and backgroudColor derive consistent faithful podcast tints', (tester) async {
       late Color epCard;
       late Color epBg;
       late Color podCard;
-      late Color expectedCard;
+      late Color taupeCard;
 
       final episode = EpisodeBrief(
         'Ep',
@@ -749,6 +749,18 @@ void main() {
         '',
         const [],
       );
+      final taupePodcast = PodcastLocal(
+        'Taupe',
+        '',
+        'https://rss/t.xml',
+        '[110, 102, 95]',
+        '',
+        'id2',
+        '',
+        '',
+        '',
+        const [],
+      );
 
       await tester.pumpWidget(
         MaterialApp(
@@ -758,18 +770,18 @@ void main() {
               epCard = episode.cardColor(context);
               epBg = episode.backgroudColor(context);
               podCard = podcast.cardColor(context);
-              expectedCard = ColorScheme.fromSeed(
-                seedColor: const Color.fromRGBO(20, 80, 140, 1),
-                brightness: Brightness.light,
-              ).primaryContainer;
+              taupeCard = taupePodcast.cardColor(context);
               return const SizedBox();
             },
           ),
         ),
       );
 
-      expect(epCard, expectedCard);
-      expect(podCard, expectedCard);
+      expect(epCard, podCard);
+      expect(epCard, isNot(equals(taupeCard)));
+      // Blue seed stays distinctly cool/blue, while neutral taupe stays low-saturation.
+      expect(epCard.b, greaterThan(epCard.r));
+      expect(HSLColor.fromColor(taupeCard).saturation, lessThan(0.15));
       expect(epBg, const Color.fromRGBO(20, 80, 140, 1));
     });
   });
