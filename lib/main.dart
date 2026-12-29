@@ -77,11 +77,56 @@ ColorScheme _toFlutterColorScheme(material_ui.ColorScheme scheme) {
   );
 }
 
+material_ui.ColorScheme? _cachedLightDynamicSource;
+ThemeData? _cachedLightBaseTheme;
+ThemeData? _cachedLightResolvedTheme;
+material_ui.ColorScheme? _cachedDarkDynamicSource;
+ThemeData? _cachedDarkBaseTheme;
+ThemeData? _cachedDarkResolvedTheme;
+
+ThemeData _resolveDynamicTheme(
+  ThemeData baseTheme,
+  material_ui.ColorScheme? dynamicScheme, {
+  required bool useWallpaperTheme,
+  required bool isDark,
+}) {
+  if (!useWallpaperTheme || dynamicScheme == null) return baseTheme;
+  if (isDark) {
+    if (_cachedDarkResolvedTheme != null &&
+        identical(_cachedDarkBaseTheme, baseTheme) &&
+        _cachedDarkDynamicSource == dynamicScheme) {
+      return _cachedDarkResolvedTheme!;
+    }
+    final resolved = baseTheme.copyWith(
+      colorScheme: _toFlutterColorScheme(dynamicScheme),
+    );
+    _cachedDarkBaseTheme = baseTheme;
+    _cachedDarkDynamicSource = dynamicScheme;
+    _cachedDarkResolvedTheme = resolved;
+    return resolved;
+  } else {
+    if (_cachedLightResolvedTheme != null &&
+        identical(_cachedLightBaseTheme, baseTheme) &&
+        _cachedLightDynamicSource == dynamicScheme) {
+      return _cachedLightResolvedTheme!;
+    }
+    final resolved = baseTheme.copyWith(
+      colorScheme: _toFlutterColorScheme(dynamicScheme),
+    );
+    _cachedLightBaseTheme = baseTheme;
+    _cachedLightDynamicSource = dynamicScheme;
+    _cachedLightResolvedTheme = resolved;
+    return resolved;
+  }
+}
+
 Future main() async {
   timeDilation = 1.0;
   WidgetsFlutterBinding.ensureInitialized();
-  await themeSetting.initData();
-  await FlutterDownloader.initialize();
+  await Future.wait([
+    themeSetting.initData(),
+    FlutterDownloader.initialize(),
+  ]);
   runApp(
     MultiProvider(
       providers: [
@@ -92,19 +137,21 @@ Future main() async {
         ChangeNotifierProvider(create: (_) => SearchState()),
         ChangeNotifierProvider(lazy: false, create: (_) => DownloadState()),
       ],
-      child: MyApp(),
+      child: const MyApp(),
     ),
   );
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       systemNavigationBarColor: Colors.transparent,
       statusBarColor: Colors.transparent,
     ),
   );
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
+  await Future.wait([
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]),
   ]);
 }
 
@@ -124,35 +171,39 @@ class MyApp extends StatelessWidget {
         setting.useWallpaperTheme,
       ),
       builder: (_, data, child) {
+        final useWallpaperTheme = data.item4!;
         return FeatureDiscovery(
           child: DynamicColorBuilder(
             builder: (lightDynamic, darkDynamic) {
-              final lightTheme = data.item4! && lightDynamic != null
-                  ? data.item2.copyWith(
-                      colorScheme: _toFlutterColorScheme(lightDynamic),
-                    )
-                  : data.item2;
-              final darkTheme = data.item4! && darkDynamic != null
-                  ? data.item3.copyWith(
-                      colorScheme: _toFlutterColorScheme(darkDynamic),
-                    )
-                  : data.item3;
+              final lightTheme = _resolveDynamicTheme(
+                data.item2,
+                lightDynamic,
+                useWallpaperTheme: useWallpaperTheme,
+                isDark: false,
+              );
+              final darkTheme = _resolveDynamicTheme(
+                data.item3,
+                darkDynamic,
+                useWallpaperTheme: useWallpaperTheme,
+                isDark: true,
+              );
+              final setting = context.read<SettingState>();
               return MaterialApp(
                 themeMode: data.item1,
                 debugShowCheckedModeBanner: false,
                 title: 'Tsacdop',
                 theme: lightTheme,
                 darkTheme: darkTheme,
-                localizationsDelegates: [
+                localizationsDelegates: const [
                   S.delegate,
                   GlobalMaterialLocalizations.delegate,
                   GlobalWidgetsLocalizations.delegate,
                   GlobalCupertinoLocalizations.delegate,
                 ],
                 supportedLocales: S.delegate.supportedLocales,
-                home: context.read<SettingState>().showIntro!
+                home: setting.showIntro!
                     ? SlideIntro(goto: Goto.home)
-                    : context.read<SettingState>().openPlaylistDefault!
+                    : setting.openPlaylistDefault!
                     ? PlaylistHome()
                     : Home(),
               );

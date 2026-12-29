@@ -72,7 +72,7 @@ class _ResumePlaybackBarState extends State<ResumePlaybackBar> {
           child: Row(
             children: [
               CircleAvatar(backgroundImage: widget.episode.avatarImage),
-              SizedBox(width: 12),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -82,31 +82,31 @@ class _ResumePlaybackBarState extends State<ResumePlaybackBar> {
                       context.s.continueListening,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, height: 1.1),
+                      style: const TextStyle(fontSize: 11, height: 1.1),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
                       widget.episode.title ?? '',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 14,
                         height: 1.2,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
                       '${widget.episode.feedTitle ?? ''} · ${(widget.position ~/ 1000).toTime}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, height: 1.2),
+                      style: const TextStyle(fontSize: 12, height: 1.2),
                     ),
                   ],
                 ),
               ),
               if (_busy)
-                Padding(
+                const Padding(
                   padding: EdgeInsets.all(12),
                   child: SizedBox(
                     width: 24,
@@ -118,7 +118,7 @@ class _ResumePlaybackBarState extends State<ResumePlaybackBar> {
                 IconButton(
                   tooltip: context.s.continueListening,
                   onPressed: _resume,
-                  icon: Icon(Icons.play_arrow),
+                  icon: const Icon(Icons.play_arrow),
                 ),
             ],
           ),

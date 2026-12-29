@@ -22,39 +22,41 @@ void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     if (task == 'gpodder_sync') return true;
     final dbHelper = DBHelper();
-    final podcastList = await dbHelper.getPodcastLocalAll(updateOnly: true);
     //lastWork is a indicator for if the app was opened since last backgroundwork
     //if the app wes opend,then the old marked new episode would be marked not new.
     final lastWorkStorage = KeyValueStorage(lastWorkKey);
-    final lastWork = await lastWorkStorage.getInt();
+    final initialResults = await Future.wait<dynamic>([
+      dbHelper.getPodcastLocalAll(updateOnly: true),
+      lastWorkStorage.getInt(),
+    ]);
+    final podcastList = initialResults[0] as List;
+    final lastWork = initialResults[1] as int;
     for (var podcastLocal in podcastList) {
       await dbHelper.updatePodcastRss(podcastLocal, removeMark: lastWork);
       developer.log('Refresh ${podcastLocal.title}');
     }
-    await FlutterDownloader.initialize();
-    final downloader = AutoDownloader();
-
     final autoDownloadStorage = KeyValueStorage(autoDownloadNetworkKey);
-    final autoDownloadNetwork = await autoDownloadStorage.getInt();
-    final result = await Connectivity().checkConnectivity();
-    if (autoDownloadNetwork == 1) {
+    final downloadChecks = await Future.wait<dynamic>([
+      FlutterDownloader.initialize(),
+      autoDownloadStorage.getInt(),
+      Connectivity().checkConnectivity(),
+    ]);
+    final downloader = AutoDownloader();
+    final autoDownloadNetwork = downloadChecks[1] as int;
+    final result = downloadChecks[2] as List<ConnectivityResult>;
+    if (autoDownloadNetwork == 1 || result.contains(ConnectivityResult.wifi)) {
       var episodes = await dbHelper.getNewEpisodes('all');
       // For safety
       if (episodes.length < 100 && episodes.isNotEmpty) {
         downloader.bindBackgroundIsolate();
         await downloader.startTask(episodes);
       }
-    } else if (result.contains(ConnectivityResult.wifi)) {
-      var episodes = await dbHelper.getNewEpisodes('all');
-      //For safety
-      if (episodes.length < 100 && episodes.isNotEmpty) {
-        downloader.bindBackgroundIsolate();
-        await downloader.startTask(episodes);
-      }
     }
-    await lastWorkStorage.saveInt(1);
-    var refreshstorage = KeyValueStorage(refreshdateKey);
-    await refreshstorage.saveInt(DateTime.now().millisecondsSinceEpoch);
+    final refreshstorage = KeyValueStorage(refreshdateKey);
+    await Future.wait([
+      lastWorkStorage.saveInt(1),
+      refreshstorage.saveInt(DateTime.now().millisecondsSinceEpoch),
+    ]);
     return Future.value(true);
   });
 }
@@ -96,42 +98,198 @@ class SettingState extends ChangeNotifier {
   );
   final _useWallpaperThemeStorage = KeyValueStorage(useWallpapterThemeKey);
 
-  Future initData() async {
-    await retireGpodderIntegration(
-      cancelSyncWork: (uniqueName) async {
-        if (Platform.isAndroid) {
-          await Workmanager().cancelByUniqueName(uniqueName);
-          await Workmanager().initialize(callbackDispatcher);
+  static final RegExp _rgbHexPattern = RegExp(r'^[0-9a-fA-F]{6}$');
+  static final RegExp _argbHexPattern = RegExp(r'^[0-9a-fA-F]{8}$');
+
+  static const TextTheme _lightTextTheme = TextTheme(
+    headlineSmall: TextStyle(
+      fontSize: 20.0,
+      color: Colors.black,
+      fontWeight: FontWeight.normal,
+    ),
+    bodyLarge: TextStyle(
+      fontSize: 17.0,
+      color: Colors.black,
+      fontWeight: FontWeight.normal,
+    ),
+    bodyMedium: TextStyle(
+      fontSize: 15.0,
+      color: Colors.black,
+      fontWeight: FontWeight.normal,
+    ),
+    bodySmall: TextStyle(
+      fontSize: 14.0,
+      color: Colors.black,
+      fontWeight: FontWeight.normal,
+    ),
+    labelLarge: TextStyle(
+      fontSize: 16.0,
+      color: Colors.black,
+      fontWeight: FontWeight.normal,
+    ),
+    labelMedium: TextStyle(
+      fontSize: 14.0,
+      color: Colors.black,
+      fontWeight: FontWeight.normal,
+    ),
+    labelSmall: TextStyle(
+      fontSize: 12.0,
+      color: Colors.black,
+      fontWeight: FontWeight.normal,
+    ),
+    titleLarge: TextStyle(
+      fontSize: 16.0,
+      color: Colors.black,
+      fontWeight: FontWeight.normal,
+    ),
+    titleMedium: TextStyle(
+      fontSize: 14.0,
+      color: Colors.black,
+      fontWeight: FontWeight.normal,
+    ),
+    titleSmall: TextStyle(
+      fontSize: 12.0,
+      color: Colors.black,
+      fontWeight: FontWeight.normal,
+    ),
+  );
+
+  static const TextTheme _darkTextTheme = TextTheme(
+    headlineSmall: TextStyle(
+      fontSize: 20.0,
+      color: Colors.white,
+      fontWeight: FontWeight.normal,
+    ),
+    bodyLarge: TextStyle(
+      fontSize: 17.0,
+      color: Colors.white,
+      fontWeight: FontWeight.normal,
+    ),
+    bodyMedium: TextStyle(
+      fontSize: 15.0,
+      color: Colors.white,
+      fontWeight: FontWeight.normal,
+    ),
+    labelLarge: TextStyle(
+      fontSize: 16.0,
+      color: Colors.white,
+      fontWeight: FontWeight.normal,
+    ),
+    labelMedium: TextStyle(
+      fontSize: 14.0,
+      color: Colors.white,
+      fontWeight: FontWeight.normal,
+    ),
+    labelSmall: TextStyle(
+      fontSize: 12.0,
+      color: Colors.white,
+      fontWeight: FontWeight.normal,
+    ),
+    titleLarge: TextStyle(
+      fontSize: 16.0,
+      color: Colors.white,
+      fontWeight: FontWeight.normal,
+    ),
+    titleMedium: TextStyle(
+      fontSize: 14.0,
+      color: Colors.white,
+      fontWeight: FontWeight.normal,
+    ),
+    titleSmall: TextStyle(
+      fontSize: 12.0,
+      color: Colors.white,
+      fontWeight: FontWeight.normal,
+    ),
+  );
+
+  static final AppBarTheme _lightAppBarTheme = AppBarTheme(
+    backgroundColor: Colors.grey[100],
+    elevation: 0,
+    titleTextStyle: const TextStyle(color: Colors.black),
+    scrolledUnderElevation: 1,
+    iconTheme: const IconThemeData(color: Colors.black),
+    systemOverlayStyle: SystemUiOverlayStyle.dark,
+  );
+
+  static final AppBarTheme _darkAppBarTheme = AppBarTheme(
+    backgroundColor: Colors.grey[900],
+    elevation: 0,
+    scrolledUnderElevation: 0,
+    systemOverlayStyle: SystemUiOverlayStyle.light,
+  );
+
+  static final TabBarThemeData _lightTabBarTheme = TabBarThemeData(
+    labelColor: Colors.black,
+    unselectedLabelColor: Colors.grey[400],
+  );
+
+  static const DialogThemeData _lightDialogTheme = DialogThemeData(
+    backgroundColor: Colors.white,
+  );
+
+  static const ButtonThemeData _darkButtonTheme = ButtonThemeData(height: 32);
+
+  static WidgetStateProperty<Color?> _selectedAccentColor(Color? accent) =>
+      WidgetStateProperty.resolveWith<Color?>((Set<WidgetState> states) {
+        if (states.contains(WidgetState.disabled)) {
+          return null;
         }
-      },
-    );
-    await _getTheme();
-    await _getAccentSetColor();
-    await _getShowIntro();
-    await _getRealDark();
-    await _getUseWallpaperTheme();
-    await _getOpenPlaylistDefault();
+        if (states.contains(WidgetState.selected)) {
+          return accent;
+        }
+        return null;
+      });
+
+  Future<void>? _secondaryInit;
+  ThemeData? _cachedLightTheme;
+  Color? _cachedLightAccent;
+  ThemeData? _cachedDarkTheme;
+  Color? _cachedDarkAccent;
+  bool? _cachedRealDark;
+
+  Future initData() async {
+    await Future.wait([
+      retireGpodderIntegration(
+        cancelSyncWork: (uniqueName) async {
+          if (Platform.isAndroid) {
+            await Workmanager().cancelByUniqueName(uniqueName);
+            await Workmanager().initialize(callbackDispatcher);
+          }
+        },
+      ),
+      _getTheme(),
+      _getAccentSetColor(),
+      _getShowIntro(),
+      _getRealDark(),
+      _getUseWallpaperTheme(),
+      _getOpenPlaylistDefault(),
+    ]);
+  }
+
+  Future<void> _initSecondaryData() async {
+    await Future.wait([
+      _getLocale(),
+      _getAutoUpdate(),
+      _getDownloadUsingData(),
+      _getSleepTimerData(),
+      _getPlayerSeconds(),
+      _getShowNotesFonts(),
+      _getOpenAllPodcastDefault(),
+      _getUpdateInterval(),
+    ]);
+    if (_initUpdateTag == 0) {
+      setWorkManager(24);
+    } else if (_autoUpdate == true && (_initialShowIntor ?? 3) < 3) {
+      await cancelWork();
+      setWorkManager(_initUpdateTag);
+      await saveShowIntro(3);
+    }
   }
 
   @override
   void addListener(VoidCallback listener) {
     super.addListener(listener);
-    _getLocale();
-    _getAutoUpdate();
-    _getDownloadUsingData();
-    _getSleepTimerData();
-    _getPlayerSeconds();
-    _getShowNotesFonts();
-    _getOpenAllPodcastDefault();
-    _getUpdateInterval().then((value) async {
-      if (_initUpdateTag == 0) {
-        setWorkManager(24);
-      } else if (_autoUpdate! && _initialShowIntor! < 3) {
-        await cancelWork();
-        setWorkManager(_initUpdateTag);
-        await saveShowIntro(3);
-      }
-    });
+    _secondaryInit ??= _initSecondaryData();
   }
 
   Locale? _locale;
@@ -143,207 +301,75 @@ class SettingState extends ChangeNotifier {
   ThemeMode? _theme;
   ThemeMode? get theme => _theme;
 
-  ThemeData get lightTheme => ThemeData.light().copyWith(
-    brightness: Brightness.light,
-    primaryColor: Colors.grey[100],
-    primaryColorLight: Colors.white,
-    primaryColorDark: Colors.grey[300],
-    appBarTheme: AppBarTheme(
-      backgroundColor: Colors.grey[100],
-      elevation: 0,
-      titleTextStyle: TextStyle(color: Colors.black),
-      scrolledUnderElevation: 1,
-      iconTheme: IconThemeData(color: Colors.black),
-      systemOverlayStyle: SystemUiOverlayStyle.dark,
-    ),
-    textTheme: TextTheme(
-      headlineSmall: TextStyle(
-        fontSize: 20.0,
-        color: Colors.black,
-        fontWeight: FontWeight.normal,
+  ThemeData get lightTheme {
+    final accent = _accentSetColor;
+    if (_cachedLightTheme != null && _cachedLightAccent == accent) {
+      return _cachedLightTheme!;
+    }
+    final selectedAccent = _selectedAccentColor(accent);
+    final built = ThemeData.light().copyWith(
+      brightness: Brightness.light,
+      primaryColor: Colors.grey[100],
+      primaryColorLight: Colors.white,
+      primaryColorDark: Colors.grey[300],
+      appBarTheme: _lightAppBarTheme,
+      textTheme: _lightTextTheme,
+      tabBarTheme: _lightTabBarTheme,
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: accent,
+        selectionHandleColor: accent,
       ),
-      bodyLarge: TextStyle(
-        fontSize: 17.0,
-        color: Colors.black,
-        fontWeight: FontWeight.normal,
+      buttonTheme: ButtonThemeData(
+        height: 32,
+        hoverColor: accent!.withAlpha(70),
+        splashColor: accent.withAlpha(70),
       ),
-      bodyMedium: TextStyle(
-        fontSize: 15.0,
-        color: Colors.black,
-        fontWeight: FontWeight.normal,
+      checkboxTheme: CheckboxThemeData(fillColor: selectedAccent),
+      radioTheme: RadioThemeData(fillColor: selectedAccent),
+      switchTheme: SwitchThemeData(
+        thumbColor: selectedAccent,
+        trackColor: selectedAccent,
       ),
-      bodySmall: TextStyle(
-        fontSize: 14.0,
-        color: Colors.black,
-        fontWeight: FontWeight.normal,
-      ),
-      labelLarge: TextStyle(
-        fontSize: 16.0,
-        color: Colors.black,
-        fontWeight: FontWeight.normal,
-      ),
-      labelMedium: TextStyle(
-        fontSize: 14.0,
-        color: Colors.black,
-        fontWeight: FontWeight.normal,
-      ),
-      labelSmall: TextStyle(
-        fontSize: 12.0,
-        color: Colors.black,
-        fontWeight: FontWeight.normal,
-      ),
-      titleLarge: TextStyle(
-        fontSize: 16.0,
-        color: Colors.black,
-        fontWeight: FontWeight.normal,
-      ),
-      titleMedium: TextStyle(
-        fontSize: 14.0,
-        color: Colors.black,
-        fontWeight: FontWeight.normal,
-      ),
-      titleSmall: TextStyle(
-        fontSize: 12.0,
-        color: Colors.black,
-        fontWeight: FontWeight.normal,
-      ),
-    ),
-    tabBarTheme: TabBarThemeData(
-      labelColor: Colors.black,
-      unselectedLabelColor: Colors.grey[400],
-    ),
-    textSelectionTheme: TextSelectionThemeData(
-      cursorColor: _accentSetColor,
-      selectionHandleColor: _accentSetColor,
-    ),
-    buttonTheme: ButtonThemeData(
-      height: 32,
-      hoverColor: _accentSetColor!.withAlpha(70),
-      splashColor: _accentSetColor!.withAlpha(70),
-    ),
-    checkboxTheme: CheckboxThemeData(
-      fillColor: WidgetStateProperty.resolveWith<Color?>((
-        Set<WidgetState> states,
-      ) {
-        if (states.contains(WidgetState.disabled)) {
-          return null;
-        }
-        if (states.contains(WidgetState.selected)) {
-          return _accentSetColor;
-        }
-        return null;
-      }),
-    ),
-    radioTheme: RadioThemeData(
-      fillColor: WidgetStateProperty.resolveWith<Color?>((
-        Set<WidgetState> states,
-      ) {
-        if (states.contains(WidgetState.disabled)) {
-          return null;
-        }
-        if (states.contains(WidgetState.selected)) {
-          return _accentSetColor;
-        }
-        return null;
-      }),
-    ),
-    switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith<Color?>((
-        Set<WidgetState> states,
-      ) {
-        if (states.contains(WidgetState.disabled)) {
-          return null;
-        }
-        if (states.contains(WidgetState.selected)) {
-          return _accentSetColor;
-        }
-        return null;
-      }),
-      trackColor: WidgetStateProperty.resolveWith<Color?>((
-        Set<WidgetState> states,
-      ) {
-        if (states.contains(WidgetState.disabled)) {
-          return null;
-        }
-        if (states.contains(WidgetState.selected)) {
-          return _accentSetColor;
-        }
-        return null;
-      }),
-    ),
-    colorScheme: _colors(
-      Brightness.light,
-      _accentSetColor!,
-    ).copyWith(surface: Colors.grey[100]),
-    dialogTheme: DialogThemeData(backgroundColor: Colors.white),
-  );
+      colorScheme: _colors(
+        Brightness.light,
+        accent,
+      ).copyWith(surface: Colors.grey[100]),
+      dialogTheme: _lightDialogTheme,
+    );
+    _cachedLightAccent = accent;
+    _cachedLightTheme = built;
+    return built;
+  }
 
-  ThemeData get darkTheme => ThemeData.dark().copyWith(
-    colorScheme: _colors(Brightness.dark, _accentSetColor!),
-    brightness: Brightness.dark,
-    primaryColorDark: Colors.grey[800],
-    textTheme: TextTheme(
-      headlineSmall: TextStyle(
-        fontSize: 20.0,
-        color: Colors.white,
-        fontWeight: FontWeight.normal,
+  ThemeData get darkTheme {
+    final accent = _accentSetColor;
+    final realDark = _realDark;
+    if (_cachedDarkTheme != null &&
+        _cachedDarkAccent == accent &&
+        _cachedRealDark == realDark) {
+      return _cachedDarkTheme!;
+    }
+    final isRealDark = realDark!;
+    final built = ThemeData.dark().copyWith(
+      colorScheme: _colors(Brightness.dark, accent!),
+      brightness: Brightness.dark,
+      primaryColorDark: Colors.grey[800],
+      textTheme: _darkTextTheme,
+      primaryColor: isRealDark ? Colors.black : const Color(0XFF1B1B1B),
+      popupMenuTheme: PopupMenuThemeData(
+        color: isRealDark ? Colors.grey[900] : null,
       ),
-      bodyLarge: TextStyle(
-        fontSize: 17.0,
-        color: Colors.white,
-        fontWeight: FontWeight.normal,
+      appBarTheme: _darkAppBarTheme,
+      buttonTheme: _darkButtonTheme,
+      dialogTheme: DialogThemeData(
+        backgroundColor: isRealDark ? Colors.grey[900] : null,
       ),
-      bodyMedium: TextStyle(
-        fontSize: 15.0,
-        color: Colors.white,
-        fontWeight: FontWeight.normal,
-      ),
-      labelLarge: TextStyle(
-        fontSize: 16.0,
-        color: Colors.white,
-        fontWeight: FontWeight.normal,
-      ),
-      labelMedium: TextStyle(
-        fontSize: 14.0,
-        color: Colors.white,
-        fontWeight: FontWeight.normal,
-      ),
-      labelSmall: TextStyle(
-        fontSize: 12.0,
-        color: Colors.white,
-        fontWeight: FontWeight.normal,
-      ),
-      titleLarge: TextStyle(
-        fontSize: 16.0,
-        color: Colors.white,
-        fontWeight: FontWeight.normal,
-      ),
-      titleMedium: TextStyle(
-        fontSize: 14.0,
-        color: Colors.white,
-        fontWeight: FontWeight.normal,
-      ),
-      titleSmall: TextStyle(
-        fontSize: 12.0,
-        color: Colors.white,
-        fontWeight: FontWeight.normal,
-      ),
-    ),
-    primaryColor: _realDark! ? Colors.black : Color(0XFF1B1B1B),
-    popupMenuTheme: PopupMenuThemeData().copyWith(
-      color: _realDark! ? Colors.grey[900] : null,
-    ),
-    appBarTheme: AppBarTheme(
-      backgroundColor: Colors.grey[900],
-      elevation: 0,
-      scrolledUnderElevation: 0,
-      systemOverlayStyle: SystemUiOverlayStyle.light,
-    ),
-    buttonTheme: ButtonThemeData(height: 32),
-    dialogTheme: DialogThemeData(
-      backgroundColor: _realDark! ? Colors.grey[900] : null,
-    ),
-  );
+    );
+    _cachedDarkAccent = accent;
+    _cachedRealDark = realDark;
+    _cachedDarkTheme = built;
+    return built;
+  }
 
   set setTheme(ThemeMode? mode) {
     _theme = mode;
@@ -533,8 +559,8 @@ class SettingState extends ChangeNotifier {
     final hex = storedValue.startsWith('#')
         ? storedValue.substring(1)
         : storedValue;
-    final isRgb = RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(hex);
-    final isArgb = RegExp(r'^[0-9a-fA-F]{8}$').hasMatch(hex);
+    final isRgb = _rgbHexPattern.hasMatch(hex);
+    final isArgb = !isRgb && _argbHexPattern.hasMatch(hex);
 
     if (isRgb || isArgb) {
       final value = int.parse(hex, radix: 16);
@@ -598,28 +624,29 @@ class SettingState extends ChangeNotifier {
   }
 
   Future _getSleepTimerData() async {
-    _defaultSleepTimer = await _defaultSleepTimerStorage.getInt(
-      defaultValue: 30,
-    );
-    _autoSleepTimer = await _autoSleepTimerStorage.getBool(defaultValue: false);
-    _autoSleepTimerStart = await _autoSleepTimerStartStorage.getInt(
-      defaultValue: 1380,
-    );
-    _autoSleepTimerEnd = await _autoSleepTimerEndStorage.getInt(
-      defaultValue: 360,
-    );
-    _autoPlay = await _autoPlayStorage.getBool(
-      defaultValue: true,
-      reverse: true,
-    );
-    _autoSleepTimerMode = await _autoSleepTimerModeStorage.getInt();
+    final results = await Future.wait<dynamic>([
+      _defaultSleepTimerStorage.getInt(defaultValue: 30),
+      _autoSleepTimerStorage.getBool(defaultValue: false),
+      _autoSleepTimerStartStorage.getInt(defaultValue: 1380),
+      _autoSleepTimerEndStorage.getInt(defaultValue: 360),
+      _autoPlayStorage.getBool(defaultValue: true, reverse: true),
+      _autoSleepTimerModeStorage.getInt(),
+    ]);
+    _defaultSleepTimer = results[0] as int;
+    _autoSleepTimer = results[1] as bool;
+    _autoSleepTimerStart = results[2] as int;
+    _autoSleepTimerEnd = results[3] as int;
+    _autoPlay = results[4] as bool;
+    _autoSleepTimerMode = results[5] as int;
   }
 
   Future _getPlayerSeconds() async {
-    _rewindSeconds = await _rewindSecondsStorage.getInt(defaultValue: 10);
-    _fastForwardSeconds = await _fastForwardSecondsStorage.getInt(
-      defaultValue: 30,
-    );
+    final results = await Future.wait<int>([
+      _rewindSecondsStorage.getInt(defaultValue: 10),
+      _fastForwardSecondsStorage.getInt(defaultValue: 30),
+    ]);
+    _rewindSeconds = results[0];
+    _fastForwardSeconds = results[1];
   }
 
   Future _getLocale() async {
@@ -722,159 +749,138 @@ class SettingState extends ChangeNotifier {
   }
 
   Future<SettingsBackup> backup() async {
-    var theme = await _themeStorage.getInt();
-    var accentColor = await _accentStorage.getString();
-    var realDark = await _realDarkStorage.getBool(defaultValue: false);
-    var useWallpaperTheme = await _useWallpaperThemeStorage.getBool(
-      defaultValue: true,
-    );
-    var autoPlay = await _autoPlayStorage.getBool(
-      defaultValue: true,
-      reverse: true,
-    );
-    var autoUpdate = await _autoupdateStorage.getBool(
-      defaultValue: true,
-      reverse: true,
-    );
-    var updateInterval = await _intervalStorage.getInt();
-    var downloadUsingData = await _downloadUsingDataStorage.getBool(
-      defaultValue: true,
-      reverse: true,
-    );
-    var cacheMax = await _cacheStorage.getInt(defaultValue: 500 * 1024 * 1024);
-    var podcastLayout = await _podcastLayoutStorage.getInt();
-    var recentLayout = await _recentLayoutStorage.getInt();
-    var favLayout = await _favLayoutStorage.getInt();
-    var downloadLayout = await _downloadLayoutStorage.getInt();
-    var autoDownloadNetwork = await _autoDownloadStorage.getBool(
-      defaultValue: false,
-    );
-    var episodePopupMenu = await KeyValueStorage(episodePopupMenuKey).getMenu();
-    var autoDelete = await _autoDeleteStorage.getInt();
-    var autoSleepTimer = await _autoSleepTimerStorage.getBool(
-      defaultValue: false,
-    );
-    var autoSleepTimerStart = await _autoSleepTimerStartStorage.getInt();
-    var autoSleepTimerEnd = await _autoSleepTimerEndStorage.getInt();
-    var autoSleepTimerMode = await _autoSleepTimerModeStorage.getInt();
-    var defaultSleepTime = await _defaultSleepTimerStorage.getInt();
-    var tapToOpenPopupMenu = await KeyValueStorage(tapToOpenPopupMenuKey)
-        .getBool(defaultValue: false);
-    var fastForwardSeconds = await _fastForwardSecondsStorage.getInt(
-      defaultValue: 30,
-    );
-    var rewindSeconds = await _rewindSecondsStorage.getInt(defaultValue: 10);
-    var playerHeight = await KeyValueStorage(playerHeightKey)
-        .getInt(defaultValue: 0);
-    var localeList = await _localeStorage.getStringList();
-    var backupLocale = localeList.isEmpty
+    final results = await Future.wait<dynamic>([
+      _themeStorage.getInt(),
+      _accentStorage.getString(),
+      _realDarkStorage.getBool(defaultValue: false),
+      _useWallpaperThemeStorage.getBool(defaultValue: true),
+      _autoPlayStorage.getBool(defaultValue: true, reverse: true),
+      _autoupdateStorage.getBool(defaultValue: true, reverse: true),
+      _intervalStorage.getInt(),
+      _downloadUsingDataStorage.getBool(defaultValue: true, reverse: true),
+      _cacheStorage.getInt(defaultValue: 500 * 1024 * 1024),
+      _podcastLayoutStorage.getInt(),
+      _recentLayoutStorage.getInt(),
+      _favLayoutStorage.getInt(),
+      _downloadLayoutStorage.getInt(),
+      _autoDownloadStorage.getBool(defaultValue: false),
+      KeyValueStorage(episodePopupMenuKey).getMenu(),
+      _autoDeleteStorage.getInt(),
+      _autoSleepTimerStorage.getBool(defaultValue: false),
+      _autoSleepTimerStartStorage.getInt(),
+      _autoSleepTimerEndStorage.getInt(),
+      _autoSleepTimerModeStorage.getInt(),
+      _defaultSleepTimerStorage.getInt(),
+      KeyValueStorage(tapToOpenPopupMenuKey).getBool(defaultValue: false),
+      _fastForwardSecondsStorage.getInt(defaultValue: 30),
+      _rewindSecondsStorage.getInt(defaultValue: 10),
+      KeyValueStorage(playerHeightKey).getInt(defaultValue: 0),
+      _localeStorage.getStringList(),
+      KeyValueStorage(hideListenedKey).getBool(defaultValue: false),
+      KeyValueStorage(notificationLayoutKey).getInt(defaultValue: 0),
+      _showNotesFontStorage.getInt(defaultValue: 1),
+      KeyValueStorage(speedListKey).getStringList(),
+      KeyValueStorage(hidePodcastDiscoveryKey).getBool(defaultValue: false),
+      KeyValueStorage(markListenedAfterSkipKey).getBool(defaultValue: false),
+      KeyValueStorage(deleteAfterPlayedKey).getBool(defaultValue: false),
+      _openPlaylistDefaultStorage.getBool(defaultValue: false),
+      _openAllPodcastDefaultStorage.getBool(defaultValue: false),
+    ]);
+    final episodePopupMenu = results[14] as List<int>;
+    final localeList = results[25] as List<String>;
+    final backupLocale = localeList.isEmpty
         ? ''
-        : '${'${localeList.first}-'}${localeList[1]}';
-    var hideListened = await KeyValueStorage(hideListenedKey)
-        .getBool(defaultValue: false);
-    var notificationLayout = await KeyValueStorage(notificationLayoutKey)
-        .getInt(defaultValue: 0);
-    var showNotesFont = await _showNotesFontStorage.getInt(defaultValue: 1);
-    var speedList = await KeyValueStorage(speedListKey).getStringList();
-    var hidePodcastDiscovery = await KeyValueStorage(hidePodcastDiscoveryKey)
-        .getBool(defaultValue: false);
-    final markListenedAfterSKip = await KeyValueStorage(
-      markListenedAfterSkipKey,
-    ).getBool(defaultValue: false);
-    final deleteAfterPlayed = await KeyValueStorage(deleteAfterPlayedKey)
-        .getBool(defaultValue: false);
-    final openPlaylistDefault = await _openPlaylistDefaultStorage.getBool(
-      defaultValue: false,
-    );
-    final openAllPodcastDefault = await _openAllPodcastDefaultStorage.getBool(
-      defaultValue: false,
-    );
+        : '${localeList.first}-${localeList[1]}';
 
     return SettingsBackup(
-      theme: theme,
-      accentColor: accentColor,
-      realDark: realDark,
-      useWallpaperTheme: useWallpaperTheme,
-      autoPlay: autoPlay,
-      autoUpdate: autoUpdate,
-      updateInterval: updateInterval,
-      downloadUsingData: downloadUsingData,
-      cacheMax: cacheMax,
-      podcastLayout: podcastLayout,
-      recentLayout: recentLayout,
-      favLayout: favLayout,
-      downloadLayout: downloadLayout,
-      autoDownloadNetwork: autoDownloadNetwork,
+      theme: results[0] as int,
+      accentColor: results[1] as String,
+      realDark: results[2] as bool,
+      useWallpaperTheme: results[3] as bool,
+      autoPlay: results[4] as bool,
+      autoUpdate: results[5] as bool,
+      updateInterval: results[6] as int,
+      downloadUsingData: results[7] as bool,
+      cacheMax: results[8] as int,
+      podcastLayout: results[9] as int,
+      recentLayout: results[10] as int,
+      favLayout: results[11] as int,
+      downloadLayout: results[12] as int,
+      autoDownloadNetwork: results[13] as bool,
       episodePopupMenu: episodePopupMenu.map((e) => e.toString()).toList(),
-      autoDelete: autoDelete,
-      autoSleepTimer: autoSleepTimer,
-      autoSleepTimerStart: autoSleepTimerStart,
-      autoSleepTimerEnd: autoSleepTimerEnd,
-      autoSleepTimerMode: autoSleepTimerMode,
-      defaultSleepTime: defaultSleepTime,
-      tapToOpenPopupMenu: tapToOpenPopupMenu,
-      fastForwardSeconds: fastForwardSeconds,
-      rewindSeconds: rewindSeconds,
-      playerHeight: playerHeight,
+      autoDelete: results[15] as int,
+      autoSleepTimer: results[16] as bool,
+      autoSleepTimerStart: results[17] as int,
+      autoSleepTimerEnd: results[18] as int,
+      autoSleepTimerMode: results[19] as int,
+      defaultSleepTime: results[20] as int,
+      tapToOpenPopupMenu: results[21] as bool,
+      fastForwardSeconds: results[22] as int,
+      rewindSeconds: results[23] as int,
+      playerHeight: results[24] as int,
       locale: backupLocale,
-      hideListened: hideListened,
-      notificationLayout: notificationLayout,
-      showNotesFont: showNotesFont,
-      speedList: speedList,
-      hidePodcastDiscovery: hidePodcastDiscovery,
-      markListenedAfterSkip: markListenedAfterSKip,
-      deleteAfterPlayed: deleteAfterPlayed,
-      openPlaylistDefault: openPlaylistDefault,
-      openAllPodcastDefault: openAllPodcastDefault,
+      hideListened: results[26] as bool,
+      notificationLayout: results[27] as int,
+      showNotesFont: results[28] as int,
+      speedList: results[29] as List<String>,
+      hidePodcastDiscovery: results[30] as bool,
+      markListenedAfterSkip: results[31] as bool,
+      deleteAfterPlayed: results[32] as bool,
+      openPlaylistDefault: results[33] as bool,
+      openAllPodcastDefault: results[34] as bool,
     );
   }
 
   Future<void> restore(SettingsBackup backup) async {
-    await _themeStorage.saveInt(backup.theme!);
-    await _accentStorage.saveString(backup.accentColor!);
-    await _realDarkStorage.saveBool(backup.realDark);
-    await _useWallpaperThemeStorage.saveBool(backup.useWallpaperTheme);
-    await _autoPlayStorage.saveBool(backup.autoPlay, reverse: true);
-    await _autoupdateStorage.saveBool(backup.autoUpdate, reverse: true);
-    await _intervalStorage.saveInt(backup.updateInterval!);
-    await _downloadUsingDataStorage.saveBool(
-      backup.downloadUsingData,
-      reverse: true,
-    );
-    await _cacheStorage.saveInt(backup.cacheMax!);
-    await _podcastLayoutStorage.saveInt(backup.podcastLayout!);
-    await _recentLayoutStorage.saveInt(backup.recentLayout!);
-    await _favLayoutStorage.saveInt(backup.favLayout!);
-    await _downloadLayoutStorage.saveInt(backup.downloadLayout!);
-    await _autoDownloadStorage.saveBool(backup.autoDownloadNetwork);
-    await KeyValueStorage(episodePopupMenuKey)
-        .saveStringList(backup.episodePopupMenu!);
-    await _autoDeleteStorage.saveInt(backup.autoDelete!);
-    await _autoSleepTimerStorage.saveBool(backup.autoSleepTimer);
-    await _autoSleepTimerStartStorage.saveInt(backup.autoSleepTimerStart!);
-    await _autoSleepTimerEndStorage.saveInt(backup.autoSleepTimerEnd!);
-    await _autoSleepTimerModeStorage.saveInt(backup.autoSleepTimerMode!);
-    await _defaultSleepTimerStorage.saveInt(backup.defaultSleepTime!);
-    await _fastForwardSecondsStorage.saveInt(backup.fastForwardSeconds!);
-    await _rewindSecondsStorage.saveInt(backup.rewindSeconds!);
-    await KeyValueStorage(playerHeightKey).saveInt(backup.playerHeight!);
-    await KeyValueStorage(tapToOpenPopupMenuKey)
-        .saveBool(backup.tapToOpenPopupMenu);
-    await KeyValueStorage(hideListenedKey).saveBool(backup.hideListened);
-    await KeyValueStorage(notificationLayoutKey)
-        .saveInt(backup.notificationLayout!);
-    await _showNotesFontStorage.saveInt(backup.showNotesFont!);
-    await KeyValueStorage(speedListKey).saveStringList(backup.speedList!);
-    await KeyValueStorage(markListenedAfterSkipKey)
-        .saveBool(backup.markListenedAfterSkip);
-    await KeyValueStorage(deleteAfterPlayedKey)
-        .saveBool(backup.deleteAfterPlayed);
-    await _openPlaylistDefaultStorage.saveBool(backup.openPlaylistDefault);
-    await _openAllPodcastDefaultStorage.saveBool(backup.openAllPodcastDefault);
+    await Future.wait([
+      _themeStorage.saveInt(backup.theme!),
+      _accentStorage.saveString(backup.accentColor!),
+      _realDarkStorage.saveBool(backup.realDark),
+      _useWallpaperThemeStorage.saveBool(backup.useWallpaperTheme),
+      _autoPlayStorage.saveBool(backup.autoPlay, reverse: true),
+      _autoupdateStorage.saveBool(backup.autoUpdate, reverse: true),
+      _intervalStorage.saveInt(backup.updateInterval!),
+      _downloadUsingDataStorage.saveBool(
+        backup.downloadUsingData,
+        reverse: true,
+      ),
+      _cacheStorage.saveInt(backup.cacheMax!),
+      _podcastLayoutStorage.saveInt(backup.podcastLayout!),
+      _recentLayoutStorage.saveInt(backup.recentLayout!),
+      _favLayoutStorage.saveInt(backup.favLayout!),
+      _downloadLayoutStorage.saveInt(backup.downloadLayout!),
+      _autoDownloadStorage.saveBool(backup.autoDownloadNetwork),
+      KeyValueStorage(episodePopupMenuKey)
+          .saveStringList(backup.episodePopupMenu!),
+      _autoDeleteStorage.saveInt(backup.autoDelete!),
+      _autoSleepTimerStorage.saveBool(backup.autoSleepTimer),
+      _autoSleepTimerStartStorage.saveInt(backup.autoSleepTimerStart!),
+      _autoSleepTimerEndStorage.saveInt(backup.autoSleepTimerEnd!),
+      _autoSleepTimerModeStorage.saveInt(backup.autoSleepTimerMode!),
+      _defaultSleepTimerStorage.saveInt(backup.defaultSleepTime!),
+      _fastForwardSecondsStorage.saveInt(backup.fastForwardSeconds!),
+      _rewindSecondsStorage.saveInt(backup.rewindSeconds!),
+      KeyValueStorage(playerHeightKey).saveInt(backup.playerHeight!),
+      KeyValueStorage(tapToOpenPopupMenuKey)
+          .saveBool(backup.tapToOpenPopupMenu),
+      KeyValueStorage(hideListenedKey).saveBool(backup.hideListened),
+      KeyValueStorage(notificationLayoutKey)
+          .saveInt(backup.notificationLayout!),
+      _showNotesFontStorage.saveInt(backup.showNotesFont!),
+      KeyValueStorage(speedListKey).saveStringList(backup.speedList!),
+      KeyValueStorage(markListenedAfterSkipKey)
+          .saveBool(backup.markListenedAfterSkip),
+      KeyValueStorage(deleteAfterPlayedKey)
+          .saveBool(backup.deleteAfterPlayed),
+      _openPlaylistDefaultStorage.saveBool(backup.openPlaylistDefault),
+      _openAllPodcastDefaultStorage.saveBool(backup.openAllPodcastDefault),
+    ]);
 
     if (backup.locale == '') {
-      await _localeStorage.saveStringList([]);
-      await S.load(Locale(Intl.systemLocale));
+      await Future.wait([
+        _localeStorage.saveStringList([]),
+        S.load(Locale(Intl.systemLocale)),
+      ]);
     } else {
       var localeList = backup.locale!.split('-');
       Locale backupLocale;
@@ -883,23 +889,28 @@ class SettingState extends ChangeNotifier {
       } else {
         backupLocale = Locale(localeList.first, localeList[1]);
       }
-      await _localeStorage.saveStringList([
-        backupLocale.languageCode,
-        backupLocale.countryCode,
+      await Future.wait([
+        _localeStorage.saveStringList([
+          backupLocale.languageCode,
+          backupLocale.countryCode,
+        ]),
+        S.load(backupLocale),
       ]);
-      await S.load(backupLocale);
     }
-    await initData();
-    await _getAutoUpdate();
-    await _getDownloadUsingData();
-    await _getSleepTimerData();
-    await _getShowNotesFonts();
-    await _getUpdateInterval().then((value) async {
-      if (_autoUpdate!) {
-        await cancelWork();
-        setWorkManager(_initUpdateTag);
-        await saveShowIntro(3);
-      }
-    });
+    await Future.wait([
+      initData(),
+      _getAutoUpdate(),
+      _getDownloadUsingData(),
+      _getSleepTimerData(),
+      _getPlayerSeconds(),
+      _getShowNotesFonts(),
+      _getOpenAllPodcastDefault(),
+      _getUpdateInterval(),
+    ]);
+    if (_autoUpdate!) {
+      await cancelWork();
+      setWorkManager(_initUpdateTag);
+      await saveShowIntro(3);
+    }
   }
 }

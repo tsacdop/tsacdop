@@ -142,18 +142,24 @@ class _MiniPanel extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.start,
         children: <Widget>[
-          Selector<AudioPlayerNotifier, Tuple2<EpisodeBrief?, double>>(
-            selector: (_, audio) =>
-                Tuple2(audio.episode, audio.seekSliderValue),
-            builder: (_, data, _) {
-              final c = data.item1!.backgroudColor(context);
-              return SizedBox(
-                height: 2,
-                child: LinearProgressIndicator(
-                  value: data.item2,
-                  backgroundColor: bgColor,
-                  valueColor: AlwaysStoppedAnimation<Color>(c),
-                ),
+          Selector<AudioPlayerNotifier, EpisodeBrief?>(
+            selector: (_, audio) => audio.episode,
+            builder: (_, episode, _) {
+              final valueColor = AlwaysStoppedAnimation<Color>(
+                episode!.backgroudColor(context),
+              );
+              return ValueListenableBuilder<PlaybackProgress>(
+                valueListenable: audio.progressListenable,
+                builder: (_, progress, _) {
+                  return SizedBox(
+                    height: 2,
+                    child: LinearProgressIndicator(
+                      value: progress.sliderValue.clamp(0.0, 1.0),
+                      backgroundColor: bgColor,
+                      valueColor: valueColor,
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -183,18 +189,16 @@ class _MiniPanel extends StatelessWidget {
                     child:
                         Selector<
                           AudioPlayerNotifier,
-                          Tuple3<bool, double, String?>
+                          Tuple3<bool, int, String?>
                         >(
                           selector: (_, audio) => Tuple3(
                             audio.buffering,
-                            math
-                                .max(
-                                  0,
-                                  (audio.backgroundAudioDuration -
-                                          audio.backgroundAudioPosition!) /
-                                      1000,
-                                )
-                                .toDouble(),
+                            math.max(
+                              0,
+                              (audio.backgroundAudioDuration -
+                                      (audio.backgroundAudioPosition ?? 0)) ~/
+                                  1000,
+                            ),
                             audio.remoteErrorMessage,
                           ),
                           builder: (_, data, _) {
@@ -217,7 +221,7 @@ class _MiniPanel extends StatelessWidget {
                                       ),
                                     )
                                   : Text(
-                                      s.timeLeft((data.item2).toInt().toTime),
+                                      s.timeLeft(data.item2.toTime),
                                       maxLines: 2,
                                     ),
                             );
@@ -273,8 +277,10 @@ class _MiniPanel extends StatelessWidget {
                                         onTap: data.item2
                                             ? () => audio.pauseAduio()
                                             : null,
-                                        child: ImageRotate(
-                                          episodeItem: data.item3,
+                                        child: RepaintBoundary(
+                                          child: ImageRotate(
+                                            episodeItem: data.item3,
+                                          ),
                                         ),
                                       )
                                     : InkWell(
@@ -335,12 +341,24 @@ class _MiniPanel extends StatelessWidget {
   }
 }
 
-class LastPosition extends StatelessWidget {
+class LastPosition extends StatefulWidget {
   const LastPosition({super.key});
 
-  Future<PlayHistory> getPosition(EpisodeBrief episode) async {
-    var dbHelper = DBHelper();
-    return await dbHelper.getPosition(episode);
+  @override
+  State<LastPosition> createState() => _LastPositionState();
+}
+
+class _LastPositionState extends State<LastPosition> {
+  final DBHelper _dbHelper = DBHelper();
+  String? _cachedEpisodeUrl;
+  Future<PlayHistory>? _positionFuture;
+
+  Future<PlayHistory> _getPosition(EpisodeBrief episode) {
+    if (_cachedEpisodeUrl != episode.enclosureUrl || _positionFuture == null) {
+      _cachedEpisodeUrl = episode.enclosureUrl;
+      _positionFuture = _dbHelper.getPosition(episode);
+    }
+    return _positionFuture!;
   }
 
   @override
@@ -448,7 +466,7 @@ class LastPosition extends StatelessWidget {
               ),
               SizedBox(width: 10),
               FutureBuilder<PlayHistory>(
-                future: getPosition(episode!),
+                future: _getPosition(episode!),
                 builder: (context, snapshot) {
                   return snapshot.hasData
                       ? snapshot.data!.seekValue! > 0.90
@@ -609,8 +627,10 @@ class _PlaylistWidgetState extends State<PlaylistWidget> {
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
                                   ),
-                                  child: WaveLoader(
-                                    color: context.primaryColor,
+                                  child: RepaintBoundary(
+                                    child: WaveLoader(
+                                      color: context.primaryColor,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -720,12 +740,7 @@ class SleepModeState extends State<SleepMode>
       vsync: this,
       duration: Duration(milliseconds: 400),
     );
-    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        if (mounted) {
-          setState(() {});
-        }
-      });
+    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
 
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
@@ -775,180 +790,251 @@ class SleepModeState extends State<SleepMode>
       end: Colors.black,
     );
     var audio = Provider.of<AudioPlayerNotifier>(context, listen: false);
-    return Selector<AudioPlayerNotifier, Tuple3<int, double, SleepTimerMode>>(
-      selector: (_, audio) =>
-          Tuple3(audio.timeLeft, audio.switchValue, audio.sleepTimerMode),
+    return Selector<AudioPlayerNotifier, Tuple2<double, SleepTimerMode>>(
+      selector: (_, audio) => Tuple2(audio.switchValue, audio.sleepTimerMode),
       builder: (_, data, _) {
-        var fraction = data.item2 == 1
-            ? 1.0
-            : math.min(_animation.value * 2, 1.0);
-        var move = data.item2 == 1
-            ? 1.0
-            : math.max(_animation.value * 2 - 1, 0.0);
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            var width = constraints.maxWidth;
-            return Container(
-              height: 300,
-              decoration: BoxDecoration(
-                color: colorTween.transform(move),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Stack(
-                children: <Widget>[
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+        return AnimatedBuilder(
+          animation: _animation,
+          builder: (context, _) {
+            var fraction = data.item1 == 1
+                ? 1.0
+                : math.min(_animation.value * 2, 1.0);
+            var move = data.item1 == 1
+                ? 1.0
+                : math.max(_animation.value * 2 - 1, 0.0);
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                var width = constraints.maxWidth;
+                return Container(
+                  height: 300,
+                  decoration: BoxDecoration(
+                    color: colorTween.transform(move),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Stack(
                     children: <Widget>[
-                      SizedBox(height: 10),
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 20),
-                          child: move == 1
-                              ? Center()
-                              : _openClock
-                              ? SleepTimerPicker(
-                                  onChange: (duration) {
-                                    setState(() {
-                                      _minSelected = duration.inMinutes;
-                                    });
-                                  },
-                                )
-                              : Wrap(
-                                  direction: Axis.horizontal,
-                                  children: kMinsToSelect
-                                      .map(
-                                        (e) => InkWell(
-                                          onTap: () =>
-                                              setState(() => _minSelected = e),
-                                          child: Container(
-                                            margin: EdgeInsets.all(10.0),
-                                            decoration: BoxDecoration(
-                                              color: (e == _minSelected)
-                                                  ? context.accentColor
-                                                  : context.primaryColor,
-                                              shape: BoxShape.circle,
-                                            ),
-                                            alignment: Alignment.center,
-                                            height: 30,
-                                            width: 30,
-                                            child: Text(
-                                              e.toString(),
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                                color: (e == _minSelected)
-                                                    ? Colors.white
-                                                    : null,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                      .toList(),
-                                ),
-                        ),
-                      ),
-                      Stack(
+                      Column(
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          SizedBox(height: 100, width: width),
-                          Positioned(
-                            left: data.item3 == SleepTimerMode.timer
-                                ? -width * (move) / 4
-                                : width * (move) / 4,
-                            child: SizedBox(
-                              height: 100,
-                              width: width,
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceEvenly,
-                                children: <Widget>[
-                                  Container(
-                                    alignment: Alignment.center,
-                                    height: 40,
-                                    width: 120,
-                                    decoration: BoxDecoration(
-                                      border: Border.all(
-                                        color: context.primaryColor,
-                                      ),
-                                      color: colorTween.transform(move),
-                                      borderRadius: BorderRadius.circular(20),
+                          SizedBox(height: 10),
+                          Expanded(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(vertical: 20),
+                              child: move == 1
+                                  ? Center()
+                                  : _openClock
+                                  ? SleepTimerPicker(
+                                      onChange: (duration) {
+                                        setState(() {
+                                          _minSelected = duration.inMinutes;
+                                        });
+                                      },
+                                    )
+                                  : Wrap(
+                                      direction: Axis.horizontal,
+                                      children: kMinsToSelect
+                                          .map(
+                                            (e) => InkWell(
+                                              onTap: () => setState(
+                                                () => _minSelected = e,
+                                              ),
+                                              child: Container(
+                                                margin: EdgeInsets.all(10.0),
+                                                decoration: BoxDecoration(
+                                                  color: (e == _minSelected)
+                                                      ? context.accentColor
+                                                      : context.primaryColor,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                                alignment: Alignment.center,
+                                                height: 30,
+                                                width: 30,
+                                                child: Text(
+                                                  e.toString(),
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    color: (e == _minSelected)
+                                                        ? Colors.white
+                                                        : null,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
                                     ),
-                                    child: Material(
-                                      color: Colors.transparent,
-                                      child: InkWell(
-                                        onTap: () {
-                                          audio.setSleepTimerMode =
-                                              SleepTimerMode.endOfEpisode;
-                                          if (fraction == 0) {
-                                            _controller.forward();
-                                          } else if (fraction == 1) {
-                                            _controller.reverse();
-                                            audio.cancelTimer();
-                                          }
-                                        },
-                                        borderRadius: BorderRadius.circular(20),
-                                        child: SizedBox(
-                                          height: 40,
-                                          width: 120,
-                                          child: Center(
-                                            child: Text(
-                                              s.endOfEpisode,
-                                              style: TextStyle(
-                                                color: (move > 0
-                                                    ? Colors.white
-                                                    : null),
+                            ),
+                          ),
+                          Stack(
+                            children: <Widget>[
+                              SizedBox(height: 100, width: width),
+                              Positioned(
+                                left: data.item2 == SleepTimerMode.timer
+                                    ? -width * (move) / 4
+                                    : width * (move) / 4,
+                                child: SizedBox(
+                                  height: 100,
+                                  width: width,
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceEvenly,
+                                    children: <Widget>[
+                                      Container(
+                                        alignment: Alignment.center,
+                                        height: 40,
+                                        width: 120,
+                                        decoration: BoxDecoration(
+                                          border: Border.all(
+                                            color: context.primaryColor,
+                                          ),
+                                          color: colorTween.transform(move),
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
+                                        ),
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            onTap: () {
+                                              audio.setSleepTimerMode =
+                                                  SleepTimerMode.endOfEpisode;
+                                              if (fraction == 0) {
+                                                _controller.forward();
+                                              } else if (fraction == 1) {
+                                                _controller.reverse();
+                                                audio.cancelTimer();
+                                              }
+                                            },
+                                            borderRadius: BorderRadius.circular(
+                                              20,
+                                            ),
+                                            child: SizedBox(
+                                              height: 40,
+                                              width: 120,
+                                              child: Center(
+                                                child: Text(
+                                                  s.endOfEpisode,
+                                                  style: TextStyle(
+                                                    color: (move > 0
+                                                        ? Colors.white
+                                                        : null),
+                                                  ),
+                                                ),
                                               ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                  Container(
-                                    height: 100 * (1 - fraction),
-                                    width: 1,
-                                    color: context.primaryColorDark,
-                                  ),
-                                  Container(
-                                    height: 40,
-                                    width: 120,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      border: Border.all(
-                                        color: context.primaryColor,
+                                      Container(
+                                        height: 100 * (1 - fraction),
+                                        width: 1,
+                                        color: context.primaryColorDark,
                                       ),
-                                      color: colorTween.transform(move),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Material(
-                                      color: Colors.transparent,
-                                      child: InkWell(
-                                        onTap: () {
-                                          audio.setSleepTimerMode =
-                                              SleepTimerMode.timer;
-                                          if (fraction == 0) {
-                                            _controller.forward();
-                                          } else if (fraction == 1) {
-                                            _controller.reverse();
-                                            audio.cancelTimer();
-                                          }
-                                        },
-                                        borderRadius: BorderRadius.circular(20),
-                                        child: SizedBox(
-                                          height: 40,
-                                          width: 120,
-                                          child: Center(
-                                            child: Text(
-                                              data.item2 == 1
-                                                  ? data.item1.toTime
-                                                  : (_minSelected! * 60).toTime,
-                                              style: TextStyle(
-                                                color: (move > 0
-                                                    ? Colors.white
-                                                    : null),
+                                      Container(
+                                        height: 40,
+                                        width: 120,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          border: Border.all(
+                                            color: context.primaryColor,
+                                          ),
+                                          color: colorTween.transform(move),
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
+                                        ),
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            onTap: () {
+                                              audio.setSleepTimerMode =
+                                                  SleepTimerMode.timer;
+                                              if (fraction == 0) {
+                                                _controller.forward();
+                                              } else if (fraction == 1) {
+                                                _controller.reverse();
+                                                audio.cancelTimer();
+                                              }
+                                            },
+                                            borderRadius: BorderRadius.circular(
+                                              20,
+                                            ),
+                                            child: SizedBox(
+                                              height: 40,
+                                              width: 120,
+                                              child: Center(
+                                                child: data.item1 == 1
+                                                    ? Selector<
+                                                        AudioPlayerNotifier,
+                                                        int
+                                                      >(
+                                                        selector: (_, audio) =>
+                                                            audio.timeLeft,
+                                                        builder: (_, timeLeft, _) =>
+                                                            Text(
+                                                              timeLeft.toTime,
+                                                              style: TextStyle(
+                                                                color: (move > 0
+                                                                    ? Colors
+                                                                          .white
+                                                                    : null),
+                                                              ),
+                                                            ),
+                                                      )
+                                                    : Text(
+                                                        (_minSelected! * 60)
+                                                            .toTime,
+                                                        style: TextStyle(
+                                                          color: (move > 0
+                                                              ? Colors.white
+                                                              : null),
+                                                        ),
+                                                      ),
                                               ),
                                             ),
                                           ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(
+                            height: 60.0,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 20.0),
+                              child: Row(
+                                children: [
+                                  Text(
+                                    context.s.sleepTimer,
+                                    style: TextStyle(
+                                      color: context.accentColor,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                  Spacer(),
+                                  Material(
+                                    borderRadius: BorderRadius.circular(100),
+                                    color: context.primaryColor,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(15.0),
+                                      onTap: () {
+                                        setState(() {
+                                          _openClock = !_openClock;
+                                        });
+                                      },
+                                      child: SizedBox(
+                                        height: 30.0,
+                                        width: 30.0,
+                                        child: Icon(
+                                          _openClock
+                                              ? LineIcons.stopwatch
+                                              : LineIcons.clock,
+                                          size: 20.0,
                                         ),
                                       ),
                                     ),
@@ -959,72 +1045,33 @@ class SleepModeState extends State<SleepMode>
                           ),
                         ],
                       ),
-                      SizedBox(
-                        height: 60.0,
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 20.0),
-                          child: Row(
-                            children: [
-                              Text(
-                                context.s.sleepTimer,
+                      if (move > 0)
+                        Positioned(
+                          bottom: 120,
+                          left: width / 2 - 100,
+                          width: 200,
+                          child: Center(
+                            child: Transform.translate(
+                              offset: Offset(0, -50 * move),
+                              child: Text(
+                                s.goodNight,
                                 style: TextStyle(
-                                  color: context.accentColor,
                                   fontWeight: FontWeight.bold,
-                                  fontSize: 16,
+                                  fontSize: 20,
+                                  color: Colors.white.withValues(alpha: move),
                                 ),
                               ),
-                              Spacer(),
-                              Material(
-                                borderRadius: BorderRadius.circular(100),
-                                color: context.primaryColor,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(15.0),
-                                  onTap: () {
-                                    setState(() {
-                                      _openClock = !_openClock;
-                                    });
-                                  },
-                                  child: SizedBox(
-                                    height: 30.0,
-                                    width: 30.0,
-                                    child: Icon(
-                                      _openClock
-                                          ? LineIcons.stopwatch
-                                          : LineIcons.clock,
-                                      size: 20.0,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (move > 0)
-                    Positioned(
-                      bottom: 120,
-                      left: width / 2 - 100,
-                      width: 200,
-                      child: Center(
-                        child: Transform.translate(
-                          offset: Offset(0, -50 * move),
-                          child: Text(
-                            s.goodNight,
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 20,
-                              color: Colors.white.withValues(alpha: move),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                  if (data.item2 == 1) CustomPaint(painter: StarSky()),
-                  if (data.item2 == 1) MeteorLoader(),
-                ],
-              ),
+                      if (data.item1 == 1)
+                        RepaintBoundary(child: CustomPaint(painter: StarSky())),
+                      if (data.item1 == 1)
+                        const RepaintBoundary(child: MeteorLoader()),
+                    ],
+                  ),
+                );
+              },
             );
           },
         );
@@ -1042,11 +1089,22 @@ class ChaptersWidget extends StatefulWidget {
 
 class _ChaptersWidgetState extends State<ChaptersWidget> {
   late bool _showChapter;
+  String? _cachedChapterLink;
+  Future<List<Chapters>?>? _chaptersFuture;
 
   @override
   void initState() {
     super.initState();
     _showChapter = false;
+  }
+
+  Future<List<Chapters>?> _getChaptersCached(EpisodeBrief episode) {
+    final link = episode.chapterLink ?? '';
+    if (_cachedChapterLink != link || _chaptersFuture == null) {
+      _cachedChapterLink = link;
+      _chaptersFuture = _getChapters(episode);
+    }
+    return _chaptersFuture!;
   }
 
   Future<List<Chapters>?> _getChapters(EpisodeBrief episode) async {
@@ -1057,7 +1115,7 @@ class _ChaptersWidgetState extends State<ChaptersWidget> {
       final file = await DefaultCacheManager().getSingleFile(
         episode.chapterLink!,
       );
-      final response = file.readAsStringSync();
+      final response = await file.readAsString();
       var chapterInfo = ChapterInfo.fromJson(jsonDecode(response));
       return chapterInfo.chapters;
     } catch (e) {
@@ -1183,7 +1241,7 @@ class _ChaptersWidgetState extends State<ChaptersWidget> {
                 Expanded(
                   child: _showChapter
                       ? FutureBuilder<List<Chapters>?>(
-                          future: _getChapters(episode!),
+                          future: _getChaptersCached(episode!),
                           builder: (context, snapshot) {
                             if (snapshot.hasData) {
                               final data = snapshot.data!;
@@ -1382,9 +1440,9 @@ class ControlPanel extends StatefulWidget {
 
 class _ControlPanelState extends State<ControlPanel>
     with TickerProviderStateMixin {
-  double? _setSpeed;
   late AnimationController _controller;
   late Animation<double> _animation;
+  late Future<List<double>> _speedListFuture;
   TabController? _tabController;
   int _tabIndex = 0;
   List<BoxShadow> customShadow(double scale) => [
@@ -1419,19 +1477,18 @@ class _ControlPanelState extends State<ControlPanel>
 
   @override
   void initState() {
-    _setSpeed = 0;
+    _speedListFuture = _getSpeedList();
     _tabController = TabController(vsync: this, length: 3)
       ..addListener(() {
-        setState(() => _tabIndex = _tabController!.index);
+        if (_tabIndex != _tabController!.index) {
+          setState(() => _tabIndex = _tabController!.index);
+        }
       });
     _controller = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: 400),
+      duration: const Duration(milliseconds: 400),
     );
-    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        setState(() => _setSpeed = _animation.value);
-      });
+    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
     super.initState();
   }
 
@@ -1445,6 +1502,19 @@ class _ControlPanelState extends State<ControlPanel>
   @override
   Widget build(BuildContext context) {
     final audio = Provider.of<AudioPlayerNotifier>(context, listen: false);
+    final sliderThemeData = SliderTheme.of(context).copyWith(
+      activeTrackColor: context.accentColor.withAlpha(70),
+      inactiveTrackColor: context.primaryColorDark,
+      trackHeight: 8.0,
+      trackShape: MyRectangularTrackShape(),
+      thumbColor: context.accentColor,
+      thumbShape: const RoundSliderThumbShape(
+        enabledThumbRadius: 6.0,
+        disabledThumbRadius: 6.0,
+      ),
+      overlayColor: context.accentColor.withAlpha(32),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 4.0),
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final height = constraints.maxHeight;
@@ -1455,83 +1525,87 @@ class _ControlPanelState extends State<ControlPanel>
             mainAxisAlignment: MainAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Consumer<AudioPlayerNotifier>(
-                builder: (_, data, _) {
-                  return Column(
-                    mainAxisAlignment: MainAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Container(
-                        padding: EdgeInsets.only(top: 20, left: 30, right: 30),
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            //activeTrackColor: height <= widget.maxHeight
-                            activeTrackColor: context.accentColor.withAlpha(70),
-                            //   : Colors.transparent,
-                            inactiveTrackColor: context.primaryColorDark,
-                            trackHeight: 8.0,
-                            trackShape: MyRectangularTrackShape(),
-                            thumbColor: context.accentColor,
-                            thumbShape: RoundSliderThumbShape(
-                              enabledThumbRadius: 6.0,
-                              disabledThumbRadius: 6.0,
-                            ),
-                            overlayColor: context.accentColor.withAlpha(32),
-                            overlayShape: RoundSliderOverlayShape(
-                              overlayRadius: 4.0,
-                            ),
-                          ),
-                          child: Slider(
-                            value: data.seekSliderValue,
+              Column(
+                mainAxisAlignment: MainAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Container(
+                    padding: const EdgeInsets.only(
+                      top: 20,
+                      left: 30,
+                      right: 30,
+                    ),
+                    child: SliderTheme(
+                      data: sliderThemeData,
+                      child: ValueListenableBuilder<PlaybackProgress>(
+                        valueListenable: audio.progressListenable,
+                        builder: (_, progress, _) {
+                          return Slider(
+                            value: progress.sliderValue.clamp(0.0, 1.0),
                             onChanged: (val) {
                               audio.sliderSeek(val);
                             },
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  Container(
+                    height: 20.0,
+                    padding: const EdgeInsets.symmetric(horizontal: 30.0),
+                    child: Row(
+                      children: <Widget>[
+                        ValueListenableBuilder<PlaybackProgress>(
+                          valueListenable: audio.progressListenable,
+                          builder: (_, progress, _) => Text(
+                            (progress.position ~/ 1000).toTime,
+                            style: const TextStyle(fontSize: 10),
                           ),
                         ),
-                      ),
-                      Container(
-                        height: 20.0,
-                        padding: EdgeInsets.symmetric(horizontal: 30.0),
-                        child: Row(
-                          children: <Widget>[
-                            Text(
-                              (data.backgroundAudioPosition! ~/ 1000).toTime,
-                              style: TextStyle(fontSize: 10),
+                        Expanded(
+                          child: Selector<
+                            AudioPlayerNotifier,
+                            Tuple2<AudioProcessingState, String?>
+                          >(
+                            selector: (_, audio) => Tuple2(
+                              audio.audioState,
+                              audio.remoteErrorMessage,
                             ),
-                            Expanded(
-                              child: Container(
-                                alignment: Alignment.center,
-                                child: data.remoteErrorMessage != null
-                                    ? Text(
-                                        data.remoteErrorMessage!,
-                                        style: const TextStyle(
-                                          color: Color(0xFFFF0000),
-                                        ),
-                                      )
-                                    : Text(
-                                        data.audioState ==
-                                                    AudioProcessingState
-                                                        .buffering ||
-                                                data.audioState ==
-                                                    AudioProcessingState.loading
-                                            ? context.s.buffering
-                                            : '',
-                                        style: TextStyle(
-                                          color: context.accentColor,
-                                        ),
+                            builder: (_, status, _) => Container(
+                              alignment: Alignment.center,
+                              child: status.item2 != null
+                                  ? Text(
+                                      status.item2!,
+                                      style: const TextStyle(
+                                        color: Color(0xFFFF0000),
                                       ),
-                              ),
+                                    )
+                                  : Text(
+                                      status.item1 ==
+                                                  AudioProcessingState
+                                                      .buffering ||
+                                              status.item1 ==
+                                                  AudioProcessingState.loading
+                                          ? context.s.buffering
+                                          : '',
+                                      style: TextStyle(
+                                        color: context.accentColor,
+                                      ),
+                                    ),
                             ),
-                            Text(
-                              (data.backgroundAudioDuration ~/ 1000).toTime,
-                              style: TextStyle(fontSize: 10),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ],
-                  );
-                },
+                        ValueListenableBuilder<PlaybackProgress>(
+                          valueListenable: audio.progressListenable,
+                          builder: (_, progress, _) => Text(
+                            (progress.duration ~/ 1000).toTime,
+                            style: const TextStyle(fontSize: 10),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
               SizedBox(
                 height: 100,
@@ -1724,27 +1798,29 @@ class _ControlPanelState extends State<ControlPanel>
                                 );
                                 tp.layout(maxWidth: size.maxWidth);
                                 if (tp.didExceedMaxLines) {
-                                  return Marquee(
-                                    text: title!,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 18,
+                                  return RepaintBoundary(
+                                    child: Marquee(
+                                      text: title!,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 18,
+                                      ),
+                                      scrollAxis: Axis.horizontal,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      blankSpace: 30.0,
+                                      velocity: 50.0,
+                                      pauseAfterRound: Duration.zero,
+                                      startPadding: 30.0,
+                                      accelerationDuration: Duration(
+                                        milliseconds: 100,
+                                      ),
+                                      accelerationCurve: Curves.linear,
+                                      decelerationDuration: Duration(
+                                        milliseconds: 100,
+                                      ),
+                                      decelerationCurve: Curves.linear,
                                     ),
-                                    scrollAxis: Axis.horizontal,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    blankSpace: 30.0,
-                                    velocity: 50.0,
-                                    pauseAfterRound: Duration.zero,
-                                    startPadding: 30.0,
-                                    accelerationDuration: Duration(
-                                      milliseconds: 100,
-                                    ),
-                                    accelerationCurve: Curves.linear,
-                                    decelerationDuration: Duration(
-                                      milliseconds: 100,
-                                    ),
-                                    decelerationCurve: Curves.linear,
                                   );
                                 } else {
                                   return Text(
@@ -1802,257 +1878,268 @@ class _ControlPanelState extends State<ControlPanel>
                   ),
                 ),
               Expanded(
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    if (height <= widget.maxHeight!)
-                      Selector<
-                        AudioPlayerNotifier,
-                        Tuple4<EpisodeBrief?, bool, bool, double?>
-                      >(
-                        selector: (_, audio) => Tuple4(
-                          audio.episode,
-                          audio.stopOnComplete,
-                          audio.startSleepTimer,
-                          audio.currentSpeed,
-                        ),
-                        builder: (_, data, _) {
-                          final currentSpeed = data.item4 ?? 1.0;
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20.0,
+                child: AnimatedBuilder(
+                  animation: _animation,
+                  builder: (context, _) {
+                    final setSpeed = _animation.value;
+                    return Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        if (height <= widget.maxHeight!)
+                          Selector<
+                            AudioPlayerNotifier,
+                            Tuple4<EpisodeBrief?, bool, bool, double?>
+                          >(
+                            selector: (_, audio) => Tuple4(
+                              audio.episode,
+                              audio.stopOnComplete,
+                              audio.startSleepTimer,
+                              audio.currentSpeed,
                             ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                if (_setSpeed == 0)
-                                  Expanded(
-                                    child: InkWell(
-                                      onTap: () async {
-                                        widget.onClose!();
-                                        if (!widget.isPlayingPage) {
-                                          Navigator.push(
-                                            context,
-                                            FadeRoute(
-                                              page: EpisodeDetail(
-                                                episodeItem: data.item1,
-                                                heroTag: 'playpanel',
+                            builder: (_, data, _) {
+                              final currentSpeed = data.item4 ?? 1.0;
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20.0,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    if (setSpeed == 0)
+                                      Expanded(
+                                        child: InkWell(
+                                          onTap: () async {
+                                            widget.onClose!();
+                                            if (!widget.isPlayingPage) {
+                                              Navigator.push(
+                                                context,
+                                                FadeRoute(
+                                                  page: EpisodeDetail(
+                                                    episodeItem: data.item1,
+                                                    heroTag: 'playpanel',
+                                                  ),
+                                                ),
+                                              );
+                                            }
+                                          },
+                                          child: Row(
+                                            children: [
+                                              SizedBox(
+                                                height: 30.0,
+                                                width: 30.0,
+                                                child: CircleAvatar(
+                                                  backgroundImage:
+                                                      data.item1!.avatarImage,
+                                                ),
                                               ),
+                                              SizedBox(width: 5),
+                                              SizedBox(
+                                                width: 100,
+                                                child: Text(
+                                                  data.item1!.feedTitle!,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.fade,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    if (setSpeed > 0)
+                                      Expanded(
+                                        child: SingleChildScrollView(
+                                          padding: EdgeInsets.all(10.0),
+                                          scrollDirection: Axis.horizontal,
+                                          child: FutureBuilder<List<double>>(
+                                            future: _speedListFuture,
+                                            initialData: const [],
+                                            builder: (context, snapshot) => Row(
+                                              children: snapshot.data!
+                                                  .map<Widget>(
+                                                    (e) => InkWell(
+                                                      onTap: () {
+                                                        if (setSpeed == 1) {
+                                                          audio.setSpeed(e);
+                                                        }
+                                                      },
+                                                      child: Container(
+                                                        height: 30,
+                                                        width: 30,
+                                                        margin:
+                                                            EdgeInsets.symmetric(
+                                                              horizontal: 5,
+                                                            ),
+                                                        decoration:
+                                                            e == currentSpeed &&
+                                                                setSpeed > 0
+                                                            ? BoxDecoration(
+                                                                color: context
+                                                                    .accentColor,
+                                                                shape: BoxShape
+                                                                    .circle,
+                                                                boxShadow:
+                                                                    context.brightness ==
+                                                                        Brightness
+                                                                            .light
+                                                                    ? customShadow(
+                                                                        1.0,
+                                                                      )
+                                                                    : customShadowNight(
+                                                                        1.0,
+                                                                      ),
+                                                              )
+                                                            : BoxDecoration(
+                                                                color: context
+                                                                    .primaryColor,
+                                                                shape: BoxShape
+                                                                    .circle,
+                                                                boxShadow:
+                                                                    context.brightness ==
+                                                                        Brightness
+                                                                            .light
+                                                                    ? customShadow(
+                                                                        1 -
+                                                                            setSpeed,
+                                                                      )
+                                                                    : customShadowNight(
+                                                                        1 -
+                                                                            setSpeed,
+                                                                      ),
+                                                              ),
+                                                        alignment:
+                                                            Alignment.center,
+                                                        child: setSpeed > 0
+                                                            ? Text(
+                                                                e.toString(),
+                                                                style: TextStyle(
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .bold,
+                                                                  color:
+                                                                      e ==
+                                                                          currentSpeed
+                                                                      ? Colors
+                                                                            .white
+                                                                      : null,
+                                                                ),
+                                                              )
+                                                            : Center(),
+                                                      ),
+                                                    ),
+                                                  )
+                                                  .toList(),
                                             ),
-                                          );
+                                          ),
+                                        ),
+                                      ),
+                                    IconButton(
+                                      padding: EdgeInsets.zero,
+                                      onPressed: () {
+                                        if (setSpeed == 0) {
+                                          _speedListFuture = _getSpeedList();
+                                          _controller.forward();
+                                        } else {
+                                          _controller.reverse();
                                         }
                                       },
-                                      child: Row(
-                                        children: [
-                                          SizedBox(
-                                            height: 30.0,
-                                            width: 30.0,
-                                            child: CircleAvatar(
-                                              backgroundImage:
-                                                  data.item1!.avatarImage,
-                                            ),
+                                      icon: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceEvenly,
+                                        children: <Widget>[
+                                          Transform.rotate(
+                                            angle: math.pi * setSpeed,
+                                            child: Text('X'),
                                           ),
-                                          SizedBox(width: 5),
-                                          SizedBox(
-                                            width: 100,
-                                            child: Text(
-                                              data.item1!.feedTitle!,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.fade,
-                                            ),
-                                          ),
+                                          Text(currentSpeed.toStringAsFixed(1)),
                                         ],
                                       ),
                                     ),
-                                  ),
-                                if (_setSpeed! > 0)
-                                  Expanded(
-                                    child: SingleChildScrollView(
-                                      padding: EdgeInsets.all(10.0),
-                                      scrollDirection: Axis.horizontal,
-                                      child: FutureBuilder<List<double>>(
-                                        future: _getSpeedList(),
-                                        initialData: [],
-                                        builder: (context, snapshot) => Row(
-                                          children: snapshot.data!
-                                              .map<Widget>(
-                                                (e) => InkWell(
-                                                  onTap: () {
-                                                    if (_setSpeed == 1) {
-                                                      audio.setSpeed(e);
-                                                    }
-                                                  },
-                                                  child: Container(
-                                                    height: 30,
-                                                    width: 30,
-                                                    margin:
-                                                        EdgeInsets.symmetric(
-                                                          horizontal: 5,
-                                                        ),
-                                                    decoration:
-                                                        e == currentSpeed &&
-                                                            _setSpeed! > 0
-                                                        ? BoxDecoration(
-                                                            color: context
-                                                                .accentColor,
-                                                            shape:
-                                                                BoxShape.circle,
-                                                            boxShadow:
-                                                                context.brightness ==
-                                                                    Brightness
-                                                                        .light
-                                                                ? customShadow(
-                                                                    1.0,
-                                                                  )
-                                                                : customShadowNight(
-                                                                    1.0,
-                                                                  ),
-                                                          )
-                                                        : BoxDecoration(
-                                                            color: context
-                                                                .primaryColor,
-                                                            shape:
-                                                                BoxShape.circle,
-                                                            boxShadow:
-                                                                context.brightness ==
-                                                                    Brightness
-                                                                        .light
-                                                                ? customShadow(
-                                                                    1 - _setSpeed!,
-                                                                  )
-                                                                : customShadowNight(
-                                                                    1 - _setSpeed!,
-                                                                  ),
-                                                          ),
-                                                    alignment: Alignment.center,
-                                                    child: _setSpeed! > 0
-                                                        ? Text(
-                                                            e.toString(),
-                                                            style: TextStyle(
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .bold,
-                                                              color:
-                                                                  e ==
-                                                                      currentSpeed
-                                                                  ? Colors.white
-                                                                  : null,
-                                                            ),
-                                                          )
-                                                        : Center(),
-                                                  ),
-                                                ),
-                                              )
-                                              .toList(),
-                                        ),
-                                      ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        if (setSpeed == 0)
+                          Positioned(
+                            bottom: widget.maxHeight == kMaxPlayerHeight[2]
+                                ? 35.0
+                                : widget.maxHeight == kMaxPlayerHeight[1]
+                                ? 25.0
+                                : 15.0,
+                            child: InkWell(
+                              onTap: widget.onExpand,
+                              child: SizedBox(
+                                height: 50,
+                                width: 115,
+                                child: Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: CustomPaint(
+                                    size: Size(120, 5),
+                                    painter: TabIndicator(
+                                      index: _tabIndex,
+                                      indicatorSize: 10,
+                                      fraction:
+                                          (height + 16 - widget.maxHeight!) /
+                                          (context.height -
+                                              context.paddingTop -
+                                              20 -
+                                              widget.maxHeight!),
+                                      accentColor: context.accentColor,
+                                      color: context.textColor,
                                     ),
                                   ),
-                                IconButton(
-                                  padding: EdgeInsets.zero,
-                                  onPressed: () {
-                                    if (_setSpeed == 0) {
-                                      _controller.forward();
-                                    } else {
-                                      _controller.reverse();
-                                    }
-                                  },
-                                  icon: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceEvenly,
-                                    children: <Widget>[
-                                      Transform.rotate(
-                                        angle: math.pi * _setSpeed!,
-                                        child: Text('X'),
-                                      ),
-                                      Text(currentSpeed.toStringAsFixed(1)),
-                                    ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (setSpeed == 0 && height > widget.maxHeight!)
+                          Transform.translate(
+                            offset:
+                                Offset(0, 5) *
+                                (height - widget.maxHeight!) /
+                                (context.height -
+                                    context.paddingTop -
+                                    20 -
+                                    widget.maxHeight!),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: context.width / 2 - 80,
+                              ),
+                              child: TabBar(
+                                controller: _tabController,
+                                dividerColor: Colors.transparent,
+                                dividerHeight: 0,
+                                indicatorSize: TabBarIndicatorSize.label,
+                                labelColor: context.accentColor,
+                                unselectedLabelColor: context.textColor,
+                                indicator: BoxDecoration(),
+                                tabs: [
+                                  SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: Icon(Icons.playlist_play),
                                   ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    if (_setSpeed == 0)
-                      Positioned(
-                        bottom: widget.maxHeight == kMaxPlayerHeight[2]
-                            ? 35.0
-                            : widget.maxHeight == kMaxPlayerHeight[1]
-                            ? 25.0
-                            : 15.0,
-                        child: InkWell(
-                          onTap: widget.onExpand,
-                          child: SizedBox(
-                            height: 50,
-                            width: 115,
-                            child: Align(
-                              alignment: Alignment.bottomCenter,
-                              child: CustomPaint(
-                                size: Size(120, 5),
-                                painter: TabIndicator(
-                                  index: _tabIndex,
-                                  indicatorSize: 10,
-                                  fraction:
-                                      (height + 16 - widget.maxHeight!) /
-                                      (context.height -
-                                          context.paddingTop -
-                                          20 -
-                                          widget.maxHeight!),
-                                  accentColor: context.accentColor,
-                                  color: context.textColor,
-                                ),
+                                  SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: Transform.rotate(
+                                      angle: math.pi * 0.7,
+                                      child: Icon(Icons.brightness_2, size: 18),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: Icon(Icons.library_books, size: 18),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    if (_setSpeed == 0 && height > widget.maxHeight!)
-                      Transform.translate(
-                        offset:
-                            Offset(0, 5) *
-                            (height - widget.maxHeight!) /
-                            (context.height -
-                                context.paddingTop -
-                                20 -
-                                widget.maxHeight!),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: context.width / 2 - 80,
-                          ),
-                          child: TabBar(
-                            controller: _tabController,
-                            dividerColor: Colors.transparent,
-                            dividerHeight: 0,
-                            indicatorSize: TabBarIndicatorSize.label,
-                            labelColor: context.accentColor,
-                            unselectedLabelColor: context.textColor,
-                            indicator: BoxDecoration(),
-                            tabs: [
-                              SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: Icon(Icons.playlist_play),
-                              ),
-                              SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: Transform.rotate(
-                                  angle: math.pi * 0.7,
-                                  child: Icon(Icons.brightness_2, size: 18),
-                                ),
-                              ),
-                              SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: Icon(Icons.library_books, size: 18),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
