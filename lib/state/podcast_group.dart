@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:core';
 import 'dart:developer' as developer;
 import 'dart:io';
@@ -21,12 +23,118 @@ import '../local_storage/key_value_storage.dart';
 import '../local_storage/sqflite_localpodcast.dart';
 import '../type/fireside_data.dart';
 import '../type/podcastlocal.dart';
-import '../util/helpers.dart';
 import 'setting_state.dart' as settings;
 
 // Compatibility entry point for jobs scheduled by older releases.
 @pragma('vm:entry-point')
 void callbackDispatcher() => settings.callbackDispatcher();
+
+const _avatarFallbackColors = <String>['388E3C', '1976D2', 'D32F2F', '00796B'];
+const _defaultPrimaryColor = '[0, 150, 136]';
+
+Dio _createSubscribeDio() => Dio(
+  BaseOptions(
+    connectTimeout: const Duration(seconds: 30),
+    receiveTimeout: const Duration(seconds: 90),
+  ),
+);
+
+/// Pure-Dart artwork decode, resize (only if >300px), fast PNG encode, and
+/// in-memory dominant RGB color extraction — avoids disk re-read, Skia ui.Image
+/// re-decode, and GPU readback leaks.
+class ProcessedArtwork {
+  final Uint8List pngBytes;
+  final String primaryColor;
+  const ProcessedArtwork(this.pngBytes, this.primaryColor);
+}
+
+Future<ProcessedArtwork?> processArtworkBytes(Uint8List rawBytes) async {
+  final image = img.decodeImage(rawBytes);
+  if (image == null) return null;
+  final thumbnail = image.width > 300
+      ? img.copyResize(image, width: 300)
+      : image;
+  final rgbaImage =
+      (thumbnail.numChannels == 4 &&
+          thumbnail.format == img.Format.uint8 &&
+          !thumbnail.hasPalette)
+      ? thumbnail
+      : thumbnail.convert(
+          format: img.Format.uint8,
+          numChannels: 4,
+          alpha: 255,
+        );
+  final rgbaBytes = rgbaImage.getBytes(order: img.ChannelOrder.rgba);
+  final palette = await getPaletteFromBytes(
+    rgbaBytes,
+    thumbnail.width,
+    thumbnail.height,
+    5,
+    10,
+  );
+  final primaryColor = (palette != null && palette.isNotEmpty)
+      ? palette[0].toString()
+      : _defaultPrimaryColor;
+  final pngBytes = img.encodePng(thumbnail, level: 1);
+  return ProcessedArtwork(pngBytes, primaryColor);
+}
+
+Uint8List _asUint8List(List<int> data) =>
+    data is Uint8List ? data : Uint8List.fromList(data);
+
+Future<RssFeed> _parseFeedOffMain(String xmlString) {
+  if (xmlString.length > 16384) {
+    return Isolate.run(() => RssFeed.parse(xmlString));
+  }
+  return Future.value(RssFeed.parse(xmlString));
+}
+
+Future<ProcessedArtwork?> _processArtworkOffMain(Uint8List rawBytes) {
+  return Isolate.run(() => processArtworkBytes(rawBytes));
+}
+
+Future<(ProcessedArtwork, String?)?> _downloadAndProcessArtwork(
+  Dio dio,
+  RssFeed feed,
+  SubscribeItem item,
+) async {
+  final primaryHref = feed.itunes?.image?.href;
+  final fallbackUrl = item.imgUrl;
+  final avatarIndex = math.Random().nextInt(3);
+  final avatarUrl =
+      "https://ui-avatars.com/api/?size=300&background="
+      "${_avatarFallbackColors[avatarIndex]}&color=fff&name=${item.title}&length=2&bold=true";
+
+  final candidates = <String>[
+    if (primaryHref != null && primaryHref.isNotEmpty) primaryHref,
+    if (fallbackUrl != null &&
+        fallbackUrl.isNotEmpty &&
+        fallbackUrl != primaryHref)
+      fallbackUrl,
+    avatarUrl,
+  ];
+
+  for (final url in candidates) {
+    try {
+      final imageResponse = await dio.get<List<int>>(
+        url,
+        options: Options(
+          responseType: ResponseType.bytes,
+          receiveTimeout: const Duration(seconds: 90),
+        ),
+      );
+      final data = imageResponse.data;
+      if (data == null || data.isEmpty) continue;
+      final processed = await _processArtworkOffMain(_asUint8List(data));
+      if (processed != null) {
+        return (processed, url);
+      }
+    } catch (e) {
+      developer.log(e.toString(), name: 'Download image error');
+    }
+  }
+  return null;
+}
 
 class GroupEntity {
   final String? name;
@@ -145,12 +253,6 @@ class PodcastGroup extends Equatable {
     }
   }
 
-  ///Ordered podcast list.
-  //List<PodcastLocal> _orderedPodcasts;
-  //List<PodcastLocal> get orderedPodcasts => _orderedPodcasts;
-
-  //set orderedPodcasts(list) => _orderedPodcasts = list;
-
   GroupEntity toEntity() {
     return GroupEntity(name, id, color, podcastList);
   }
@@ -200,24 +302,25 @@ class SubscribeItem {
 }
 
 class GroupList extends ChangeNotifier {
+  static const int _subscribeConcurrency = 4;
+
   /// List of all gourps.
   List<PodcastGroup?> _groups = [];
   List<PodcastGroup?> get groups => _groups;
 
   List<PodcastGroup?> _orderChanged = [];
   List<PodcastGroup?> get orderChanged => _orderChanged;
-  //GroupList({List<PodcastGroup> groups}) : _groups = groups ?? [];
 
-  /// Subscribe worker isolate
+  /// Subscribe worker isolate (preserved for API compatibility).
   FlutterIsolate? subIsolate;
   late ReceivePort receivePort;
   late SendPort subSendPort;
 
-  /// Current subsribe item from isolate.
+  /// Current subsribe item.
   SubscribeItem _currentSubscribeItem = SubscribeItem('', '');
   SubscribeItem get currentSubscribeItem => _currentSubscribeItem;
 
-  /// Default false, true if subscribe isolate is created.
+  /// Default false, true if subscribe pipeline is active.
   bool _created = false;
   bool get created => _created;
 
@@ -226,67 +329,240 @@ class GroupList extends ChangeNotifier {
   /// Groups save in shared_prefrences.
   final KeyValueStorage _groupStorage = KeyValueStorage(groupsKey);
 
+  Future<void>? _loadGroupsFuture;
+  bool _groupsLoaded = false;
+  Map<String?, List<PodcastGroup?>>? _podcastGroupIndex;
+  bool _disposed = false;
+
+  // Bounded-concurrency subscription queue state.
+  final Queue<SubscribeItem> _subscribeQueue = Queue<SubscribeItem>();
+  Dio? _subscribeDio;
+  Directory? _cachedAppDocsDir;
+  int _activeSubscribers = 0;
+  int _batchProcessedCount = 0;
+  bool _saveGroupScheduled = false;
+  Future<void> _dbWriteChain = Future<void>.value();
+
+  void _invalidatePodcastGroupIndex() {
+    _podcastGroupIndex = null;
+  }
+
   @override
   void addListener(VoidCallback listener) {
-    if (_groups.isEmpty) {
-      loadGroups().then((value) => super.addListener(listener));
+    super.addListener(listener);
+    if (_groups.isEmpty && !_groupsLoaded && _loadGroupsFuture == null) {
+      loadGroups();
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     subIsolate?.kill();
     subIsolate = null;
+    _subscribeDio?.close(force: true);
+    _subscribeDio = null;
     super.dispose();
   }
 
-  /// Subscribe podcast via isolate.
-  /// Add subsribe item
-  late SubscribeItem _subscribeItem;
+  /// Subscribe podcast via bounded-concurrency background pipeline.
   Future<void> setSubscribeItem(SubscribeItem item) async {
-    _subscribeItem = item;
+    _subscribeQueue.add(item);
     await _start();
   }
 
   void _setCurrentSubscribeItem(SubscribeItem item) {
+    if (_disposed) return;
     _currentSubscribeItem = item;
     notifyListeners();
   }
 
   Future<void> _start() async {
     if (!_created) {
-      await _createIsolate();
       _created = true;
-      listen();
-    } else {
-      subSendPort.send([
-        _subscribeItem.url,
-        _subscribeItem.title,
-        _subscribeItem.imgUrl,
-        _subscribeItem.group,
-      ]);
+      _batchProcessedCount = 0;
+      _subscribeDio ??= _createSubscribeDio();
+      if (!_disposed) notifyListeners();
+    }
+    _pumpSubscribeWorkers();
+  }
+
+  void _pumpSubscribeWorkers() {
+    if (_disposed) return;
+    while (_activeSubscribers < _subscribeConcurrency &&
+        _subscribeQueue.isNotEmpty) {
+      final next = _subscribeQueue.removeFirst();
+      _activeSubscribers++;
+      _batchProcessedCount++;
+      unawaited(
+        _processSubscribeItem(next).whenComplete(() {
+          _activeSubscribers--;
+          if (_disposed) return;
+          if (_subscribeQueue.isNotEmpty) {
+            _pumpSubscribeWorkers();
+          } else if (_activeSubscribers == 0) {
+            unawaited(_finishSubscribeBatch());
+          }
+        }),
+      );
     }
   }
 
-  Future<void> _createIsolate() async {
-    receivePort = ReceivePort();
-    subIsolate = await FlutterIsolate.spawn(
-      subIsolateEntryPoint,
-      receivePort.sendPort,
-    );
+  Future<T> _serializeDbWrite<T>(Future<T> Function() action) {
+    final result = _dbWriteChain.then((_) => action());
+    _dbWriteChain = result.then<void>((_) {}, onError: (_) {});
+    return result;
   }
 
-  /// Isolate listener to get subscrribe status.
+  Future<void> _finishSubscribeBatch() async {
+    await _dbWriteChain;
+    await _flushScheduledGroupSave();
+    // Preserve brief completion banner visibility only once at batch drain
+    // instead of stalling 2 seconds between every OPML item.
+    if (_batchProcessedCount == 1 && !_disposed) {
+      await Future.delayed(const Duration(seconds: 2));
+    }
+    if (_disposed || _subscribeQueue.isNotEmpty || _activeSubscribers > 0) {
+      return;
+    }
+    _subscribeDio?.close();
+    _subscribeDio = null;
+    _currentSubscribeItem = SubscribeItem('', '');
+    _created = false;
+    notifyListeners();
+  }
+
+  Future<void> _processSubscribeItem(SubscribeItem item) async {
+    final rss = item.url;
+    if (rss == null || rss.isEmpty) {
+      _setCurrentSubscribeItem(
+        SubscribeItem(item.url, item.title, subscribeState: SubscribeState.error),
+      );
+      return;
+    }
+    final dio = _subscribeDio ??= _createSubscribeDio();
+    _setCurrentSubscribeItem(
+      SubscribeItem(rss, item.title, subscribeState: SubscribeState.start),
+    );
+    try {
+      final response = await dio.get<String>(
+        rss,
+        options: Options(responseType: ResponseType.plain),
+      );
+      final xmlBody = response.data;
+      if (xmlBody == null || xmlBody.isEmpty) {
+        _setCurrentSubscribeItem(
+          SubscribeItem(rss, item.title, subscribeState: SubscribeState.error),
+        );
+        return;
+      }
+
+      late final RssFeed feed;
+      try {
+        feed = await _parseFeedOffMain(xmlBody);
+      } catch (e) {
+        developer.log('Parse error', error: e);
+        _setCurrentSubscribeItem(
+          SubscribeItem(rss, item.title, subscribeState: SubscribeState.error),
+        );
+        return;
+      }
+
+      final realUrl = response.redirects.isEmpty
+          ? rss
+          : response.realUri.toString();
+      final existingId = await _dbHelper.checkPodcast(realUrl);
+      if (existingId != '') {
+        _setCurrentSubscribeItem(
+          SubscribeItem(
+            realUrl,
+            item.title,
+            subscribeState: SubscribeState.exist,
+          ),
+        );
+        await _subscribeNewPodcast(
+          id: existingId,
+          groupName: item.group.isEmpty ? 'Home' : item.group,
+        );
+        return;
+      }
+
+      final dir = _cachedAppDocsDir ??= await getApplicationDocumentsDirectory();
+      final artworkResult = await _downloadAndProcessArtwork(dio, feed, item);
+      if (artworkResult == null) {
+        _setCurrentSubscribeItem(
+          SubscribeItem(rss, item.title, subscribeState: SubscribeState.error),
+        );
+        return;
+      }
+
+      final (artwork, imageUrl) = artworkResult;
+      final uuid = Uuid().v4();
+      final imagePath = '${dir.path}/$uuid.png';
+      await File(imagePath).writeAsBytes(artwork.pngBytes);
+
+      final author = feed.itunes?.author ?? feed.author ?? '';
+      final provider = feed.generator ?? '';
+      final link = feed.link ?? '';
+      final funding = feed.podcastFunding != null &&
+              feed.podcastFunding!.isNotEmpty
+          ? [
+              for (final f in feed.podcastFunding!)
+                if (f?.url != null) f!.url,
+            ]
+          : <String>[];
+      final podcastLocal = PodcastLocal(
+        feed.title,
+        imageUrl,
+        realUrl,
+        artwork.primaryColor,
+        author,
+        uuid,
+        imagePath,
+        provider,
+        link,
+        funding,
+        description: feed.description,
+      );
+
+      await _serializeDbWrite(() => _dbHelper.savePodcastLocal(podcastLocal));
+      _setCurrentSubscribeItem(
+        SubscribeItem(
+          rss,
+          item.title,
+          subscribeState: SubscribeState.subscribe,
+        ),
+      );
+      _addSubscribedPodcastToGroup(
+        podcastLocal,
+        groupName: item.group.isEmpty ? 'Home' : item.group,
+      );
+
+      if (provider.contains('fireside')) {
+        final data = FiresideData(uuid, link);
+        try {
+          await data.fatchData();
+        } catch (e) {
+          developer.log(e.toString(), name: 'Fatch fireside data error');
+        }
+      }
+      await _serializeDbWrite(() => _dbHelper.savePodcastRss(feed, uuid));
+      _setCurrentSubscribeItem(
+        SubscribeItem(rss, item.title, subscribeState: SubscribeState.fetch),
+      );
+    } catch (e) {
+      developer.log('$e confirm');
+      _setCurrentSubscribeItem(
+        SubscribeItem(rss, item.title, subscribeState: SubscribeState.error),
+      );
+    }
+  }
+
+  /// Isolate listener to get subscribe status (preserved for API compatibility).
   void listen() {
     receivePort.distinct().listen((message) {
       if (message is SendPort) {
         subSendPort = message;
-        subSendPort.send([
-          _subscribeItem.url,
-          _subscribeItem.title,
-          _subscribeItem.imgUrl,
-          _subscribeItem.group,
-        ]);
       } else if (message is List) {
         _setCurrentSubscribeItem(
           SubscribeItem(
@@ -299,7 +575,7 @@ class GroupList extends ChangeNotifier {
           _subscribeNewPodcast(id: message[3], groupName: message[4]);
         }
       } else if (message is String && message == "done") {
-        subIsolate!.kill();
+        subIsolate?.kill();
         subIsolate = null;
         _currentSubscribeItem = SubscribeItem('', '');
         _created = false;
@@ -308,17 +584,74 @@ class GroupList extends ChangeNotifier {
     });
   }
 
-  /// Mange groups states in app.
-  /// Load groups from storage at start.
-  Future<void> loadGroups() async {
-    _groupStorage.getGroups().then((loadgroups) async {
-      _groups.addAll(loadgroups!.map(PodcastGroup.fromEntity));
-      for (var group in _groups) {
-        await group!.getPodcasts();
+  Future<void> _hydrateGroups(List<PodcastGroup?> targetGroups) async {
+    final uniqueIds = <String?>{};
+    for (final group in targetGroups) {
+      if (group != null) {
+        uniqueIds.addAll(group.podcastList);
       }
-      _groups = [...groups];
-      notifyListeners();
+    }
+    if (uniqueIds.isEmpty) {
+      for (final group in targetGroups) {
+        group?.podcasts.clear();
+      }
+      return;
+    }
+
+    List<PodcastLocal> fetched;
+    final idList = uniqueIds.toList();
+    try {
+      fetched = await _dbHelper.getPodcastLocal(idList);
+    } catch (e) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      try {
+        fetched = await _dbHelper.getPodcastLocal(idList);
+      } catch (e) {
+        developer.log(e.toString());
+        return;
+      }
+    }
+
+    final byId = <String?, PodcastLocal>{
+      for (final podcast in fetched) podcast.id: podcast,
+    };
+    for (final group in targetGroups) {
+      if (group == null) continue;
+      group.podcasts
+        ..clear()
+        ..addAll([
+          for (final id in group.podcastList)
+            if (byId[id] != null) byId[id]!,
+        ]);
+    }
+  }
+
+  /// Mange groups states in app.
+  /// Load groups from storage at start (coalesced across concurrent callers).
+  Future<void> loadGroups() {
+    if (_loadGroupsFuture != null) return _loadGroupsFuture!;
+    final future = _doLoadGroups();
+    _loadGroupsFuture = future;
+    return future.whenComplete(() {
+      if (identical(_loadGroupsFuture, future)) {
+        _loadGroupsFuture = null;
+      }
     });
+  }
+
+  Future<void> _doLoadGroups() async {
+    final loadgroups = await _groupStorage.getGroups();
+    if (_disposed) return;
+    final loaded = [
+      for (final entity in loadgroups ?? const <GroupEntity>[])
+        PodcastGroup.fromEntity(entity),
+    ];
+    await _hydrateGroups(loaded);
+    if (_disposed) return;
+    _groups = loaded;
+    _groupsLoaded = true;
+    _invalidatePodcastGroupIndex();
+    notifyListeners();
   }
 
   void addToOrderChanged(PodcastGroup? group) {
@@ -342,33 +675,38 @@ class GroupList extends ChangeNotifier {
     _orderChanged.clear();
   }
 
-  /// Update podcasts of each group
+  /// Update podcasts of each group using a single deduplicated batch DB lookup.
   Future<void> updateGroups() async {
-    for (var group in _groups) {
-      await group!.getPodcasts();
-    }
+    await _hydrateGroups(_groups);
+    if (_disposed) return;
     _groups = [..._groups];
+    _invalidatePodcastGroupIndex();
     notifyListeners();
   }
 
   /// Add new group.
   Future<void> addGroup(PodcastGroup podcastGroup) async {
     _groups = [..._groups, podcastGroup];
+    _invalidatePodcastGroupIndex();
     notifyListeners();
     await _saveGroup();
   }
 
   /// Remove group.
   Future<void> delGroup(PodcastGroup podcastGroup) async {
+    final homeGroup = _groups.first!;
+    final existing = homeGroup.podcasts.toSet();
     for (var podcast in podcastGroup.podcasts) {
-      if (!_groups.first!.podcasts.contains(podcast)) {
-        _groups.first!.addToGroup(podcast);
+      if (existing.add(podcast)) {
+        homeGroup.podcasts.add(podcast);
+        homeGroup.podcastList.add(podcast.id);
       }
     }
     _groups = [
       for (var group in _groups)
         if (group!.id != podcastGroup.id) group,
     ];
+    _invalidatePodcastGroupIndex();
     notifyListeners();
     await _saveGroup();
   }
@@ -377,13 +715,29 @@ class GroupList extends ChangeNotifier {
     _groups = [
       for (var group in _groups) group == podcastGroup ? podcastGroup : group,
     ];
+    _invalidatePodcastGroupIndex();
     notifyListeners();
     _saveGroup();
   }
 
   Future<void> _updateGroups() async {
     _groups = [..._groups];
+    _invalidatePodcastGroupIndex();
     notifyListeners();
+    await _saveGroup();
+  }
+
+  void _scheduleGroupSave() {
+    if (_saveGroupScheduled) return;
+    _saveGroupScheduled = true;
+    scheduleMicrotask(() {
+      unawaited(_flushScheduledGroupSave());
+    });
+  }
+
+  Future<void> _flushScheduledGroupSave() async {
+    if (!_saveGroupScheduled) return;
+    _saveGroupScheduled = false;
     await _saveGroup();
   }
 
@@ -398,41 +752,62 @@ class GroupList extends ChangeNotifier {
     _updateGroups();
   }
 
+  void _addSubscribedPodcastToGroup(
+    PodcastLocal podcast, {
+    String groupName = 'Home',
+  }) {
+    for (final group in _groups) {
+      if (group!.name == groupName) {
+        if (group.podcastList.contains(podcast.id)) {
+          return;
+        }
+        group.addToGroupAt(podcast);
+        _groups = [..._groups];
+        _invalidatePodcastGroupIndex();
+        if (!_disposed) notifyListeners();
+        _scheduleGroupSave();
+        return;
+      }
+    }
+    _groups = [
+      ..._groups,
+      PodcastGroup(groupName, podcastList: [podcast.id], podcasts: [podcast]),
+    ];
+    _invalidatePodcastGroupIndex();
+    if (!_disposed) notifyListeners();
+    _scheduleGroupSave();
+  }
+
   /// Subscribe podcast from OPML.
   Future<bool> _subscribeNewPodcast({
     String? id,
     String groupName = 'Home',
   }) async {
-    //List<String> groupNames = _groups.map((e) => e.name).toList();
-    var podcasts = await _dbHelper.getPodcastLocal([id]);
-    for (var group in _groups) {
-      if (group!.name == groupName) {
-        if (group.podcastList.contains(id)) {
-          return true;
-        } else {
-          group.addToGroupAt(podcasts.first);
-          _updateGroups();
-          return true;
-        }
-      }
-    }
-    _groups = [
-      ..._groups,
-      PodcastGroup(groupName, podcastList: [id], podcasts: podcasts),
-    ];
-    notifyListeners();
-    await _saveGroup();
+    final podcasts = await _dbHelper.getPodcastLocal([id]);
+    if (podcasts.isEmpty) return false;
+    _addSubscribedPodcastToGroup(podcasts.first, groupName: groupName);
+    await _flushScheduledGroupSave();
     return true;
   }
 
-  List<PodcastGroup?> getPodcastGroup(String? id) {
-    var result = <PodcastGroup?>[];
-    for (var group in _groups) {
-      if (group!.podcastList.contains(id)) {
-        result.add(group);
+  Map<String?, List<PodcastGroup?>> _getOrBuildPodcastGroupIndex() {
+    var index = _podcastGroupIndex;
+    if (index != null) return index;
+    index = <String?, List<PodcastGroup?>>{};
+    for (final group in _groups) {
+      if (group == null) continue;
+      for (final podcastId in group.podcastList) {
+        (index[podcastId] ??= <PodcastGroup?>[]).add(group);
       }
     }
-    return result;
+    _podcastGroupIndex = index;
+    return index;
+  }
+
+  List<PodcastGroup?> getPodcastGroup(String? id) {
+    final matches = _getOrBuildPodcastGroupIndex()[id];
+    if (matches == null || matches.isEmpty) return <PodcastGroup?>[];
+    return List<PodcastGroup?>.of(matches);
   }
 
   //Change podcast groups
@@ -468,12 +843,12 @@ class GroupList extends ChangeNotifier {
   }
 
   Future<void> saveOrder(PodcastGroup? group) async {
-    // group.podcastList = group.orderedPodcasts.map((e) => e.id).toList();
     PodcastGroup? orderedGroup;
     for (var g in _orderChanged) {
       if (g == group) orderedGroup = g;
     }
     _groups = [for (var g in _groups) g == orderedGroup ? orderedGroup : g];
+    _invalidatePodcastGroupIndex();
     notifyListeners();
     await _saveGroup();
   }
@@ -483,185 +858,109 @@ class GroupList extends ChangeNotifier {
 Future<void> subIsolateEntryPoint(SendPort sendPort) async {
   if (Platform.isAndroid) SharedPreferencesAndroid.registerWith();
   if (Platform.isAndroid) PathProviderAndroid.registerWith();
-  var items = <SubscribeItem>[];
+  final items = Queue<SubscribeItem>();
   var running = false;
-  final listColor = <String>['388E3C', '1976D2', 'D32F2F', '00796B'];
-  var subReceivePort = ReceivePort();
+  final dbHelper = DBHelper();
+  final dio = _createSubscribeDio();
+  Directory? cachedDir;
+  final subReceivePort = ReceivePort();
   sendPort.send(subReceivePort.sendPort);
 
-  Future<String> getColor(File file) async {
-    final imageProvider = FileImage(file);
-    var colorImage = await getImageFromProvider(imageProvider);
-    var color = await getColorFromImage(colorImage);
-    var primaryColor = color.toString();
-    return primaryColor;
-  }
-
-  Future<void> subscribe(SubscribeItem item) async {
-    var dbHelper = DBHelper();
-    var rss = item.url!;
-    sendPort.send([item.title, item.url, 1]);
-    var options = BaseOptions(
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 90),
-    );
-
+  Future<void> drainQueue() async {
+    if (running) return;
+    running = true;
     try {
-      var response = await Dio(options).get(rss);
-      late RssFeed p;
-      try {
-        p = RssFeed.parse(response.data);
-      } catch (e) {
-        developer.log('Parse error', error: e);
-        sendPort.send([item.title, item.url, 6]);
-        await Future.delayed(Duration(seconds: 2));
-        sendPort.send([item.title, item.url, 4]);
-        items.removeWhere((element) => element.url == item.url);
-        if (items.isNotEmpty) {
-          await subscribe(items.first);
-        } else {
-          sendPort.send("done");
-        }
-      }
-      developer.log('get dir');
-      final dir = await getApplicationDocumentsDirectory();
-
-      final realUrl = response.redirects.isEmpty
-          ? rss
-          : response.realUri.toString();
-
-      final checkUrl = await dbHelper.checkPodcast(realUrl);
-
-      /// If url not existe in database.
-      if (checkUrl == '') {
-        img.Image? thumbnail;
-        String? imageUrl;
+      while (items.isNotEmpty) {
+        final item = items.removeFirst();
+        final rss = item.url!;
+        sendPort.send([item.title, item.url, 1]);
         try {
-          var imageResponse = await Dio().get<List<int>>(
-            p.itunes!.image!.href!,
-            options: Options(
-              responseType: ResponseType.bytes,
-              receiveTimeout: const Duration(seconds: 90),
-            ),
+          final response = await dio.get<String>(
+            rss,
+            options: Options(responseType: ResponseType.plain),
           );
-          imageUrl = p.itunes!.image!.href;
-          var image = img.decodeImage(Uint8List.fromList(imageResponse.data!))!;
-          thumbnail = img.copyResize(image, width: 300);
-        } catch (e) {
+          late final RssFeed p;
           try {
-            var imageResponse = await Dio().get<List<int>>(
-              item.imgUrl!,
-              options: Options(
-                responseType: ResponseType.bytes,
-                receiveTimeout: const Duration(seconds: 90),
-              ),
-            );
-            imageUrl = item.imgUrl;
-            var image = img.decodeImage(
-              Uint8List.fromList(imageResponse.data!),
-            )!;
-            thumbnail = img.copyResize(image, width: 300);
+            p = RssFeed.parse(response.data!);
           } catch (e) {
-            developer.log(e.toString(), name: 'Download image error');
+            developer.log('Parse error', error: e);
+            sendPort.send([item.title, item.url, 6]);
+            sendPort.send([item.title, item.url, 4]);
+            continue;
+          }
+
+          final realUrl = response.redirects.isEmpty
+              ? rss
+              : response.realUri.toString();
+          final checkUrl = await dbHelper.checkPodcast(realUrl);
+          if (checkUrl != '') {
+            sendPort.send([item.title, realUrl, 5, checkUrl, item.group]);
+            sendPort.send([item.title, item.url, 4]);
+            continue;
+          }
+
+          final dir = cachedDir ??= await getApplicationDocumentsDirectory();
+          final artworkResult = await _downloadAndProcessArtwork(dio, p, item);
+          if (artworkResult == null) {
+            sendPort.send([item.title, item.url, 6]);
+            sendPort.send([item.title, item.url, 4]);
+            continue;
+          }
+          final (artwork, imageUrl) = artworkResult;
+          final uuid = Uuid().v4();
+          final imagePath = "${dir.path}/$uuid.png";
+          await File(imagePath).writeAsBytes(artwork.pngBytes);
+
+          final author = p.itunes?.author ?? p.author ?? '';
+          final provider = p.generator ?? '';
+          final link = p.link ?? '';
+          final funding = p.podcastFunding != null &&
+                  p.podcastFunding!.isNotEmpty
+              ? [
+                  for (var f in p.podcastFunding!)
+                    if (f?.url != null) f!.url,
+                ]
+              : <String>[];
+          final podcastLocal = PodcastLocal(
+            p.title,
+            imageUrl,
+            realUrl,
+            artwork.primaryColor,
+            author,
+            uuid,
+            imagePath,
+            provider,
+            link,
+            funding,
+            description: p.description,
+          );
+
+          await dbHelper.savePodcastLocal(podcastLocal);
+          sendPort.send([item.title, item.url, 2, uuid, item.group]);
+
+          if (provider.contains('fireside')) {
+            final data = FiresideData(uuid, link);
             try {
-              var index = math.Random().nextInt(3);
-              var imageResponse = await Dio().get<List<int>>(
-                "https://ui-avatars.com/api/?size=300&background="
-                "${listColor[index]}&color=fff&name=${item.title}&length=2&bold=true",
-                options: Options(responseType: ResponseType.bytes),
-              );
-              imageUrl =
-                  "https://ui-avatars.com/api/?size=300&background="
-                  "${listColor[index]}&color=fff&name=${item.title}&length=2&bold=true";
-              thumbnail = img.decodeImage(
-                Uint8List.fromList(imageResponse.data!),
-              );
+              await data.fatchData();
             } catch (e) {
-              developer.log(e.toString(), name: 'Donwload image error');
-              sendPort.send([item.title, item.url, 6]);
-              await Future.delayed(Duration(seconds: 2));
-              sendPort.send([item.title, item.url, 4]);
-              items.removeWhere((element) => element.url == item.url);
-              if (items.isNotEmpty) {
-                await subscribe(items.first);
-              } else {
-                sendPort.send("done");
-              }
+              developer.log(e.toString(), name: 'Fatch fireside data error');
             }
           }
-        }
-        var uuid = Uuid().v4();
-        File("${dir.path}/$uuid.png")
-            .writeAsBytesSync(img.encodePng(thumbnail!));
-        var imagePath = "${dir.path}/$uuid.png";
-        var primaryColor = await getColor(File(imagePath));
-        var author = p.itunes!.author ?? p.author ?? '';
-        var provider = p.generator ?? '';
-        var link = p.link ?? '';
-        var funding = p.podcastFunding!.isNotEmpty
-            ? [for (var f in p.podcastFunding!) f!.url]
-            : <String>[];
-        var podcastLocal = PodcastLocal(
-          p.title,
-          imageUrl,
-          realUrl,
-          primaryColor,
-          author,
-          uuid,
-          imagePath,
-          provider,
-          link,
-          funding,
-          description: p.description,
-        );
-
-        await dbHelper.savePodcastLocal(podcastLocal);
-
-        sendPort.send([item.title, item.url, 2, uuid, item.group]);
-
-        if (provider.contains('fireside')) {
-          var data = FiresideData(uuid, link);
-          try {
-            await data.fatchData();
-          } catch (e) {
-            developer.log(e.toString(), name: 'Fatch fireside data error');
+          await dbHelper.savePodcastRss(p, uuid);
+          sendPort.send([item.title, item.url, 3, uuid]);
+          if (items.isEmpty) {
+            await Future.delayed(const Duration(seconds: 2));
           }
-        }
-        await dbHelper.savePodcastRss(p, uuid);
-
-        sendPort.send([item.title, item.url, 3, uuid]);
-
-        await Future.delayed(Duration(seconds: 2));
-
-        sendPort.send([item.title, item.url, 4]);
-        items.removeAt(0);
-        if (items.isNotEmpty) {
-          await subscribe(items.first);
-        } else {
-          sendPort.send("done");
-        }
-      } else {
-        sendPort.send([item.title, realUrl, 5, checkUrl, item.group]);
-        await Future.delayed(Duration(seconds: 2));
-        sendPort.send([item.title, item.url, 4]);
-        items.removeAt(0);
-        if (items.isNotEmpty) {
-          await subscribe(items.first);
-        } else {
-          sendPort.send("done");
+          sendPort.send([item.title, item.url, 4]);
+        } catch (e) {
+          developer.log('$e confirm');
+          sendPort.send([item.title, item.url, 6]);
+          sendPort.send([item.title, item.url, 4]);
         }
       }
-    } catch (e) {
-      developer.log('$e confirm');
-      sendPort.send([item.title, item.url, 6]);
-      await Future.delayed(Duration(seconds: 2));
-      sendPort.send([item.title, item.url, 4]);
-      items.removeWhere((element) => element.url == item.url);
-      if (items.isNotEmpty) {
-        await subscribe(items.first);
-      } else {
-        sendPort.send("done");
-      }
+      sendPort.send("done");
+    } finally {
+      running = false;
     }
   }
 
@@ -675,10 +974,7 @@ Future<void> subIsolateEntryPoint(SendPort sendPort) async {
           group: message[3],
         ),
       );
-      if (!running) {
-        subscribe(items.first);
-        running = true;
-      }
+      unawaited(drainQueue());
     }
   });
 }

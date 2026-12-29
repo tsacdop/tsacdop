@@ -67,33 +67,29 @@ class PodcastsBackup {
   }
 
   static Map<String?, List<OmplOutline>> parseOPML(String opml) {
-    var data = <String?, List<OmplOutline>>{};
-    // var opml = file.readAsStringSync();
-    var content = xml.XmlDocument.parse(opml);
-    var title = content
-        .findAllElements('head')
-        .first
-        .findElements('title')
-        .first
-        .innerText;
+    final data = <String?, List<OmplOutline>>{};
+    final content = xml.XmlDocument.parse(opml);
+    final root = content.rootElement;
+    final head = root.getElement('head') ?? content.findAllElements('head').first;
+    final title =
+        (head.getElement('title') ?? head.findElements('title').first)
+            .innerText;
     developer.log(title, name: 'Import OPML');
-    var groups = content.findAllElements('body').first.findElements('outline');
+    final body = root.getElement('body') ?? content.findAllElements('body').first;
     if (title != 'Tsacdop Feed Groups') {
-      var total = content
-          .findAllElements('outline')
-          .map((ele) => OmplOutline.parse(ele))
-          .toList();
-      data['Home'] = total;
+      data['Home'] = [
+        for (final ele in body.findAllElements('outline'))
+          OmplOutline.parse(ele),
+      ];
       return data;
     }
 
-    for (var element in groups) {
-      var title = element.getAttribute('title');
-      var total = element
-          .findElements('outline')
-          .map((ele) => OmplOutline.parse(ele))
-          .toList();
-      data[title] = total;
+    for (final element in body.findElements('outline')) {
+      final groupTitle = element.getAttribute('title');
+      data[groupTitle] = [
+        for (final ele in element.findElements('outline'))
+          OmplOutline.parse(ele),
+      ];
     }
     return data;
   }
