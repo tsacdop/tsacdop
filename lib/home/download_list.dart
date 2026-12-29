@@ -7,6 +7,7 @@ import '../state/download_state.dart';
 import '../type/episode_task.dart';
 import '../util/pageroute.dart';
 import '../util/extension_helper.dart';
+import '../widgets/image_cache_helper.dart';
 
 class DownloadList extends StatefulWidget {
   const DownloadList({super.key});
@@ -85,9 +86,25 @@ Widget _downloadButton(EpisodeTask task, BuildContext context) {
 class _DownloadListState extends State<DownloadList> {
   @override
   Widget build(BuildContext context) {
-    return Consumer<DownloadState>(
-      builder: (_, downloader, _) {
-        final tasks = downloader.episodeTasks
+    return Selector<DownloadState, String>(
+      selector: (_, downloader) {
+        final active = downloader.episodeTasks
+            .where((task) => task.status != DownloadTaskStatus.complete);
+        if (active.isEmpty) return '';
+        return active
+            .map(
+              (t) =>
+                  '${t.taskId}:${t.status?.index}:${t.progress}',
+            )
+            .join('|');
+      },
+      builder: (context, signature, _) {
+        if (signature.isEmpty) {
+          return SliverToBoxAdapter(child: Center());
+        }
+        final tasks = context
+            .read<DownloadState>()
+            .episodeTasks
             .where((task) => task.status != DownloadTaskStatus.complete)
             .toList();
         return tasks.isNotEmpty
@@ -95,12 +112,13 @@ class _DownloadListState extends State<DownloadList> {
                 padding: EdgeInsets.symmetric(vertical: 5.0),
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate((context, index) {
+                    final task = tasks[index];
                     return ListTile(
                       onTap: () => Navigator.push(
                         context,
                         ScaleRoute(
                           page: EpisodeDetail(
-                            episodeItem: tasks[index].episode,
+                            episodeItem: task.episode,
                           ),
                         ),
                       ),
@@ -113,7 +131,7 @@ class _DownloadListState extends State<DownloadList> {
                             Expanded(
                               flex: 5,
                               child: Text(
-                                tasks[index].episode!.title!,
+                                task.episode!.title!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -121,8 +139,8 @@ class _DownloadListState extends State<DownloadList> {
                             Expanded(
                               flex: 1,
                               child:
-                                  tasks[index].progress! >= 0 &&
-                                      tasks[index].status !=
+                                  task.progress! >= 0 &&
+                                      task.status !=
                                           DownloadTaskStatus.failed
                                   ? Container(
                                       width: 40.0,
@@ -138,7 +156,7 @@ class _DownloadListState extends State<DownloadList> {
                                         color: Colors.red,
                                       ),
                                       child: Text(
-                                        '${tasks[index].progress}%',
+                                        '${task.progress}%',
                                         textAlign: TextAlign.center,
                                         maxLines: 1,
                                         style: TextStyle(color: Colors.white),
@@ -149,17 +167,23 @@ class _DownloadListState extends State<DownloadList> {
                           ],
                         ),
                       ),
-                      subtitle: SizedBox(
-                        height: 2,
-                        child: LinearProgressIndicator(
-                          value: tasks[index].progress! / 100,
+                      subtitle: RepaintBoundary(
+                        child: SizedBox(
+                          height: 2,
+                          child: LinearProgressIndicator(
+                            value: task.progress! / 100,
+                          ),
                         ),
                       ),
                       leading: CircleAvatar(
                         radius: 20,
-                        backgroundImage: tasks[index].episode!.avatarImage,
+                        backgroundImage: resizedEpisodeAvatar(
+                          task.episode!,
+                          40,
+                          context,
+                        ),
                       ),
-                      trailing: _downloadButton(tasks[index], context),
+                      trailing: _downloadButton(task, context),
                     );
                   }, childCount: tasks.length),
                 ),

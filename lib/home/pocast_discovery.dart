@@ -25,20 +25,22 @@ class DiscoveryPageState extends State<DiscoveryPage> {
   Genre? _selectedGenre;
   Genre? get selectedGenre => _selectedGenre;
   final List<OnlinePodcast> _podcastList = [];
-  Future? _searchTopPodcast;
-  Future? _getIfHideDiscovery;
+  late Future<List<OnlinePodcast>> _searchTopPodcast;
+  late Future<bool> _getIfHideDiscovery;
+  late Future<List<String?>?> _historyFuture;
 
   @override
   void initState() {
     super.initState();
     _searchTopPodcast = _getTopPodcasts(page: 1);
     _getIfHideDiscovery = _getHideDiscovery();
+    _historyFuture = _getSearchHistory();
   }
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<bool>(
-      future: _getIfHideDiscovery!.then((value) => value as bool),
+      future: _getIfHideDiscovery,
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
           return Center();
@@ -116,9 +118,7 @@ class DiscoveryPageState extends State<DiscoveryPage> {
                         SizedBox(
                           height: 200,
                           child: FutureBuilder<List<OnlinePodcast>>(
-                            future: _searchTopPodcast!.then(
-                              (value) => value as List<OnlinePodcast>,
-                            ),
+                            future: _searchTopPodcast,
                             builder: (context, snapshot) {
                               return ScrollConfiguration(
                                 behavior: NoGrowBehavior(),
@@ -158,9 +158,7 @@ class DiscoveryPageState extends State<DiscoveryPage> {
                             ),
                           ),
                         ),
-                        ListView(
-                          shrinkWrap: true,
-                          physics: NeverScrollableScrollPhysics(),
+                        Column(
                           children: genres
                               .map<Widget>(
                                 (e) => ListTile(
@@ -288,7 +286,7 @@ class DiscoveryPageState extends State<DiscoveryPage> {
   );
 
   Widget _historyList() => FutureBuilder<List<String?>?>(
-    future: _getSearchHistory(),
+    future: _historyFuture,
     initialData: [],
     builder: (context, snapshot) {
       if (snapshot.hasData && snapshot.data!.isNotEmpty) {

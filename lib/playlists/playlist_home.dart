@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:color_thief_dart/color_thief_dart.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_media_metadata/flutter_media_metadata.dart';
@@ -30,7 +31,15 @@ import '../util/helpers.dart';
 import '../util/pageroute.dart';
 import '../widgets/custom_widget.dart';
 import '../widgets/dismissible_container.dart';
+import '../widgets/image_cache_helper.dart';
 import 'playlist_page.dart';
+
+Uint8List? _resizeAlbumArtToPng(Uint8List bytes) {
+  final image = img.decodeImage(bytes);
+  if (image == null) return null;
+  final thumbnail = img.copyResize(image, width: 300);
+  return Uint8List.fromList(img.encodePng(thumbnail));
+}
 
 class PlaylistHome extends StatefulWidget {
   const PlaylistHome({super.key});
@@ -263,7 +272,11 @@ class _PlaylistHomeState extends State<PlaylistHome> {
                                           width: 80,
                                           height: 80,
                                           child: Image(
-                                            image: data.item4!.avatarImage,
+                                            image: resizedEpisodeAvatar(
+                                              data.item4!,
+                                              80,
+                                              context,
+                                            ),
                                           ),
                                         ),
                                         Selector<AudioPlayerNotifier, int>(
@@ -396,7 +409,7 @@ class __QueueState extends State<_Queue> {
         return queue == null
             ? Center()
             : queue.isQueue
-            ? ReorderableListView(
+            ? ReorderableListView.builder(
                 onReorderItem: (oldIndex, newIndex) {
                   context.read<AudioPlayerNotifier>().reorderPlaylist(
                     oldIndex,
@@ -405,35 +418,26 @@ class __QueueState extends State<_Queue> {
                   setState(() {});
                 },
                 scrollDirection: Axis.vertical,
-                children: data.item2
-                    ? episodes!.map<Widget>((episode) {
-                        if (episode!.enclosureUrl !=
-                            episodes.first!.enclosureUrl) {
-                          return DismissibleContainer(
-                            episode: episode,
-                            onRemove: (value) => setState(() {}),
-                            key: ValueKey(episode.enclosureUrl),
-                          );
-                        } else {
-                          return EpisodeCard(
-                            episode,
-                            key: ValueKey('playing'),
-                            isPlaying: true,
-                            canReorder: true,
-                            havePadding: true,
-                            tileColor: context.primaryColorDark,
-                          );
-                        }
-                      }).toList()
-                    : episodes!
-                          .map<Widget>(
-                            (episode) => DismissibleContainer(
-                              episode: episode,
-                              onRemove: (value) => setState(() {}),
-                              key: ValueKey(episode!.enclosureUrl),
-                            ),
-                          )
-                          .toList(),
+                itemCount: episodes!.length,
+                itemBuilder: (context, index) {
+                  final episode = episodes[index];
+                  if (data.item2 &&
+                      episode!.enclosureUrl == episodes.first!.enclosureUrl) {
+                    return EpisodeCard(
+                      episode,
+                      key: ValueKey('playing'),
+                      isPlaying: true,
+                      canReorder: true,
+                      havePadding: true,
+                      tileColor: context.primaryColorDark,
+                    );
+                  }
+                  return DismissibleContainer(
+                    episode: episode,
+                    onRemove: (value) => setState(() {}),
+                    key: ValueKey(episode!.enclosureUrl),
+                  );
+                },
               )
             : ListView.builder(
                 itemCount: queue.length,
@@ -473,7 +477,7 @@ class _History extends StatefulWidget {
 class __HistoryState extends State<_History> {
   var dbHelper = DBHelper();
   bool _loadMore = false;
-  late Future _getData;
+  late Future<List<PlayHistory>> _getData;
   int? _top;
 
   @override
@@ -524,7 +528,7 @@ class __HistoryState extends State<_History> {
     required int seconds,
     required double seekValue,
   }) {
-    final audio = context.watch<AudioPlayerNotifier>();
+    final audio = context.read<AudioPlayerNotifier>();
     final textWidth = _getMaskStop(seekValue, seconds).width;
     final stop = seekValue - 20 / textWidth + 40 * seekValue / textWidth;
     return Padding(
@@ -583,13 +587,15 @@ class __HistoryState extends State<_History> {
   }
 
   Widget _playlistButton(BuildContext context, {EpisodeBrief? episode}) {
-    final audio = context.watch<AudioPlayerNotifier>();
+    final audio = context.read<AudioPlayerNotifier>();
     final s = context.s;
     return SizedBox(
-      child: Selector<AudioPlayerNotifier, List<EpisodeBrief?>>(
-        selector: (_, audio) => audio.queue.episodes,
-        builder: (_, data, _) {
-          return data.contains(episode)
+      child: Selector<AudioPlayerNotifier, bool>(
+        selector: (_, audio) =>
+            audio.playlists.isNotEmpty &&
+            audio.queue.episodes.contains(episode),
+        builder: (_, inQueue, _) {
+          return inQueue
               ? IconButton(
                   icon: Icon(
                     Icons.playlist_add_check,
@@ -620,9 +626,9 @@ class __HistoryState extends State<_History> {
 
   @override
   Widget build(BuildContext context) {
-    final audio = context.watch<AudioPlayerNotifier>();
+    final audio = context.read<AudioPlayerNotifier>();
     return FutureBuilder<List<PlayHistory>>(
-      future: _getData.then((value) => value as List<PlayHistory>),
+      future: _getData,
       builder: (context, snapshot) {
         return snapshot.hasData
             ? NotificationListener<ScrollNotification>(
@@ -681,7 +687,11 @@ class __HistoryState extends State<_History> {
                                           backgroundColor: c?.withValues(
                                             alpha: 0.5,
                                           ),
-                                          backgroundImage: episode.avatarImage,
+                                          backgroundImage: resizedEpisodeAvatar(
+                                            episode,
+                                            40,
+                                            context,
+                                          ),
                                         ),
                                         title: Padding(
                                           padding: EdgeInsets.symmetric(
@@ -751,9 +761,14 @@ class _Playlists extends StatefulWidget {
 }
 
 class __PlaylistsState extends State<_Playlists> {
-  Future<EpisodeBrief?> _getEpisode(String url) async {
-    var dbHelper = DBHelper();
-    return await dbHelper.getRssItemWithUrl(url);
+  final _dbHelper = DBHelper();
+  final Map<String, Future<EpisodeBrief?>> _episodeFutures = {};
+
+  Future<EpisodeBrief?> _getEpisode(String url) {
+    return _episodeFutures.putIfAbsent(
+      url,
+      () => _dbHelper.getRssItemWithUrl(url),
+    );
   }
 
   @override
@@ -799,7 +814,11 @@ class __PlaylistsState extends State<_Playlists> {
                             itemBuilder: (_, index) {
                               if (index < queue.episodeList.length) {
                                 return Image(
-                                  image: queue.episodes[index]!.avatarImage,
+                                  image: resizedEpisodeAvatar(
+                                    queue.episodes[index]!,
+                                    40,
+                                    context,
+                                  ),
                                 );
                               }
                               return Center();
@@ -881,7 +900,11 @@ class __PlaylistsState extends State<_Playlists> {
                                   height: 50,
                                   width: 50,
                                   child: Image(
-                                    image: snapshot.data!.avatarImage,
+                                    image: resizedEpisodeAvatar(
+                                      snapshot.data!,
+                                      50,
+                                      context,
+                                    ),
                                   ),
                                 );
                               }
@@ -974,6 +997,12 @@ class __NewPlaylistState extends State<_NewPlaylist> {
     _option = NewPlaylistOption.blank;
   }
 
+  @override
+  void dispose() {
+    _focusNode?.dispose();
+    super.dispose();
+  }
+
   Future<List<EpisodeBrief>> _random() async {
     return await _dbHelper.getRandomRssItem(10);
   }
@@ -1063,19 +1092,20 @@ class __NewPlaylistState extends State<_NewPlaylist> {
   }
 
   Future<EpisodeBrief> _getEpisodeFromFile(String path) async {
-    final fileLength = File(path).statSync().size;
+    final fileLength = (await File(path).stat()).size;
     final pubDate = DateTime.now().millisecondsSinceEpoch;
     var primaryColor = '';
     var imagePath = '';
     var metadata = await MetadataRetriever.fromFile(File(path));
     if (metadata.albumArt != null) {
       final dir = await getApplicationDocumentsDirectory();
-      final image = img.decodeImage(metadata.albumArt!)!;
-      final thumbnail = img.copyResize(image, width: 300);
-      var uuid = Uuid().v4();
-      File("${dir.path}/$uuid.png").writeAsBytesSync(img.encodePng(thumbnail));
-      imagePath = "${dir.path}/$uuid.png";
-      primaryColor = await _getColor(File(imagePath));
+      final pngBytes = await compute(_resizeAlbumArtToPng, metadata.albumArt!);
+      if (pngBytes != null) {
+        var uuid = Uuid().v4();
+        imagePath = "${dir.path}/$uuid.png";
+        await File(imagePath).writeAsBytes(pngBytes);
+        primaryColor = await _getColor(File(imagePath));
+      }
     }
     final fileName = path.split('/').last;
     return EpisodeBrief(

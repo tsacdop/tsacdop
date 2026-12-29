@@ -26,6 +26,7 @@ import '../widgets/audiopanel.dart';
 import '../widgets/custom_widget.dart';
 import '../widgets/episodegrid.dart';
 import '../widgets/general_dialog.dart';
+import '../widgets/image_cache_helper.dart';
 import '../widgets/muiliselect_bar.dart';
 import 'podcast_settings.dart';
 
@@ -96,24 +97,83 @@ class _PodcastDetailState extends State<PodcastDetail> {
   ///Show podcast info.
   bool? _showInfo;
 
+  late Future<void> _preferencesFuture;
+  late Future<List<EpisodeBrief>> _episodesFuture;
+  late Future<int?> _newCountFuture;
+  Future<Tuple2<String?, List<PodcastHost>?>>? _hostsFuture;
+
   @override
   void initState() {
     super.initState();
     _loadMore = false;
     _reverse = false;
-    _controller = ScrollController();
+    _controller = ScrollController()..addListener(_onScroll);
     _scroll = false;
     _multiSelect = false;
     _selectAll = false;
     _selectAfter = false;
     _selectBefore = false;
     _showInfo = false;
+    _preferencesFuture = _loadPreferences();
+    _episodesFuture = _fetchEpisodes();
+    _newCountFuture = _getNewCount();
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_onScroll);
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadPreferences() async {
+    final results = await Future.wait<dynamic>([
+      KeyValueStorage(podcastLayoutKey).getInt(defaultValue: 1),
+      KeyValueStorage(hideListenedKey).getBool(defaultValue: false),
+    ]);
+    final index = results[0] as int;
+    final hideListened = results[1] as bool;
+    _layout ??= Layout.values[index];
+    _hideListened ??= hideListened;
+    if (mounted) setState(() {});
+  }
+
+  Future<List<EpisodeBrief>> _fetchEpisodes() {
+    return _getRssItem(
+      widget.podcastLocal!,
+      count: _top,
+      reverse: _reverse,
+      filter: _filter,
+      query: _query,
+    );
+  }
+
+  void _refreshEpisodes({bool refreshNewCount = false}) {
+    _episodesFuture = _fetchEpisodes();
+    if (refreshNewCount) {
+      _newCountFuture = _getNewCount();
+    }
+  }
+
+  Future<void> _onScroll() async {
+    if (!_controller.hasClients) return;
+    if (_controller.offset == _controller.position.maxScrollExtent &&
+        _dataCount == _top &&
+        !_loadMore) {
+      if (!mounted) return;
+      setState(() {
+        _loadMore = true;
+        _top = _top + 36;
+        _refreshEpisodes();
+      });
+      await _episodesFuture;
+      if (mounted) {
+        setState(() => _loadMore = false);
+      }
+    }
+    if (_controller.offset > 0 && mounted && !_scroll) {
+      setState(() => _scroll = true);
+    }
   }
 
   Future<void> _updateRssItem(
@@ -158,7 +218,11 @@ class _PodcastDetailState extends State<PodcastDetail> {
         gravity: ToastGravity.TOP,
       );
     }
-    if (mounted && result > 0) setState(() {});
+    if (mounted && result > 0) {
+      setState(() {
+        _refreshEpisodes(refreshNewCount: true);
+      });
+    }
   }
 
   Future<List<EpisodeBrief>> _getRssItem(
@@ -168,21 +232,21 @@ class _PodcastDetailState extends State<PodcastDetail> {
     Filter? filter,
     String? query,
   }) async {
-    var episodes = <EpisodeBrief>[];
-    _episodeCount = await _dbHelper.getPodcastCounts(podcastLocal.id);
-    final layoutStorage = KeyValueStorage(podcastLayoutKey);
-    final hideListenedStorage = KeyValueStorage(hideListenedKey);
-    final index = await layoutStorage.getInt(defaultValue: 1);
-    _layout ??= Layout.values[index];
-    _hideListened ??= await hideListenedStorage.getBool(defaultValue: false);
-    episodes = await _dbHelper.getRssItem(
-      podcastLocal.id,
-      count,
-      reverse: reverse,
-      filter: filter,
-      query: query,
-      hideListened: _hideListened!,
-    );
+    await _preferencesFuture;
+    final effectiveHideListened = _hideListened ?? false;
+    final results = await Future.wait<dynamic>([
+      _dbHelper.getPodcastCounts(podcastLocal.id),
+      _dbHelper.getRssItem(
+        podcastLocal.id,
+        count,
+        reverse: reverse,
+        filter: filter,
+        query: query,
+        hideListened: effectiveHideListened,
+      ),
+    ]);
+    _episodeCount = results[0] as int?;
+    final episodes = results[1] as List<EpisodeBrief>;
     _dataCount = episodes.length;
     return episodes;
   }
@@ -196,18 +260,6 @@ class _PodcastDetailState extends State<PodcastDetail> {
     var backgroundImage = data.background;
     var hosts = data.hosts;
     return Tuple2(backgroundImage, hosts);
-  }
-
-  Future<int?> _getLayout() async {
-    var storage = KeyValueStorage(podcastLayoutKey);
-    var index = await storage.getInt(defaultValue: 1);
-    return index;
-  }
-
-  Future<bool> _getHideListened() async {
-    var hideListenedStorage = KeyValueStorage(hideListenedKey);
-    var hideListened = await hideListenedStorage.getBool(defaultValue: false);
-    return hideListened;
   }
 
   Future<void> _checkPodcast() async {
@@ -280,7 +332,7 @@ class _PodcastDetailState extends State<PodcastDetail> {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         FutureBuilder<Tuple2<String?, List<PodcastHost>?>>(
-          future: _getHosts(podcastLocal),
+          future: _hostsFuture ??= _getHosts(podcastLocal),
           builder: (context, snapshot) {
             return Container(
               width: double.infinity,
@@ -330,6 +382,7 @@ class _PodcastDetailState extends State<PodcastDetail> {
                                 children: <Widget>[
                                   CachedNetworkImage(
                                     imageUrl: image!,
+                                    memCacheWidth: cacheDimension(context, 40),
                                     progressIndicatorBuilder:
                                         (context, url, downloadProgress) =>
                                             CircleAvatar(
@@ -393,7 +446,6 @@ class _PodcastDetailState extends State<PodcastDetail> {
     List<PopupMenuEntry<int>>? itemBuilder,
     Function(int)? onSelected,
   }) => Material(
-    key: UniqueKey(),
     color: Colors.transparent,
     borderRadius: BorderRadius.circular(100),
     clipBehavior: Clip.hardEdge,
@@ -517,6 +569,7 @@ class _PodcastDetailState extends State<PodcastDetail> {
                     setState(() {
                       _filter = Filter.all;
                       _query = '';
+                      _refreshEpisodes();
                     });
                   }
                   break;
@@ -525,6 +578,7 @@ class _PodcastDetailState extends State<PodcastDetail> {
                     setState(() {
                       _query = '';
                       _filter = Filter.liked;
+                      _refreshEpisodes();
                     });
                   }
                   break;
@@ -533,6 +587,7 @@ class _PodcastDetailState extends State<PodcastDetail> {
                     setState(() {
                       _query = '';
                       _filter = Filter.downloaded;
+                      _refreshEpisodes();
                     });
                   }
                   break;
@@ -551,6 +606,7 @@ class _PodcastDetailState extends State<PodcastDetail> {
                               if (query != null && query != '') {
                                 _query = query;
                                 _filter = Filter.search;
+                                _refreshEpisodes();
                               }
                             });
                           },
@@ -563,7 +619,7 @@ class _PodcastDetailState extends State<PodcastDetail> {
           ),
           Spacer(),
           FutureBuilder<int?>(
-            future: _getNewCount(),
+            future: _newCountFuture,
             initialData: 0,
             builder: (context, snapshot) {
               return snapshot.data != 0
@@ -591,7 +647,9 @@ class _PodcastDetailState extends State<PodcastDetail> {
                             onPressed: () async {
                               await _removePodcastNewMark();
                               if (mounted) {
-                                setState(() {});
+                                setState(() {
+                                  _refreshEpisodes(refreshNewCount: true);
+                                });
                               }
                             },
                           ),
@@ -625,52 +683,44 @@ class _PodcastDetailState extends State<PodcastDetail> {
                       ),
                       iconSize: 18,
                       onPressed: () {
-                        setState(() => _reverse = !_reverse);
+                        setState(() {
+                          _reverse = !_reverse;
+                          _refreshEpisodes();
+                        });
                       },
                     ),
                   ),
                 ),
               ),
             ),
-          FutureBuilder<bool>(
-            future: _getHideListened(),
-            builder: (context, snapshot) {
-              _hideListened ??= snapshot.data;
-              return Material(
-                color: Colors.transparent,
-                clipBehavior: Clip.hardEdge,
-                borderRadius: BorderRadius.circular(100),
-                child: IconButton(
-                  icon: SizedBox(
-                    width: 30,
-                    height: 30,
-                    child: HideListened(hideListened: _hideListened ?? false),
-                  ),
-                  onPressed: () {
-                    setState(() => _hideListened = !_hideListened!);
-                  },
-                ),
-              );
-            },
+          Material(
+            color: Colors.transparent,
+            clipBehavior: Clip.hardEdge,
+            borderRadius: BorderRadius.circular(100),
+            child: IconButton(
+              icon: SizedBox(
+                width: 30,
+                height: 30,
+                child: HideListened(hideListened: _hideListened ?? false),
+              ),
+              onPressed: () {
+                setState(() {
+                  _hideListened = !(_hideListened ?? false);
+                  _refreshEpisodes();
+                });
+              },
+            ),
           ),
-          FutureBuilder<int?>(
-            future: _getLayout(),
-            builder: (context, snapshot) {
-              if (_layout == null && snapshot.data != null) {
-                _layout = Layout.values[snapshot.data!];
-              }
-              return Material(
-                color: Colors.transparent,
-                clipBehavior: Clip.hardEdge,
-                borderRadius: BorderRadius.circular(100),
-                child: LayoutButton(
-                  layout: _layout ?? Layout.two,
-                  onPressed: (layout) => setState(() {
-                    _layout = layout;
-                  }),
-                ),
-              );
-            },
+          Material(
+            color: Colors.transparent,
+            clipBehavior: Clip.hardEdge,
+            borderRadius: BorderRadius.circular(100),
+            child: LayoutButton(
+              layout: _layout ?? Layout.two,
+              onPressed: (layout) => setState(() {
+                _layout = layout;
+              }),
+            ),
           ),
           Material(
             color: Colors.transparent,
@@ -689,6 +739,7 @@ class _PodcastDetailState extends State<PodcastDetail> {
                   _top = -1;
                   _selectedEpisodes = [];
                   _multiSelect = true;
+                  _refreshEpisodes();
                 });
               },
             ),
@@ -742,28 +793,7 @@ class _PodcastDetailState extends State<PodcastDetail> {
                         child: ScrollConfiguration(
                           behavior: NoGrowBehavior(),
                           child: CustomScrollView(
-                            controller: _controller
-                              ..addListener(() async {
-                                if (_controller.offset ==
-                                        _controller.position.maxScrollExtent &&
-                                    _dataCount == _top) {
-                                  if (mounted) {
-                                    setState(() => _loadMore = true);
-                                  }
-                                  await Future.delayed(Duration(seconds: 3));
-                                  if (mounted && _loadMore) {
-                                    setState(() {
-                                      _top = _top + 36;
-                                      _loadMore = false;
-                                    });
-                                  }
-                                }
-                                if (_controller.offset > 0 &&
-                                    mounted &&
-                                    !_scroll) {
-                                  setState(() => _scroll = true);
-                                }
-                              }),
+                            controller: _controller,
                             physics: const AlwaysScrollableScrollPhysics(),
                             slivers: <Widget>[
                               SliverAppBar(
@@ -782,7 +812,13 @@ class _PodcastDetailState extends State<PodcastDetail> {
                                           ),
                                         ).then((value) {
                                           _checkPodcast();
-                                          if (mounted) setState(() {});
+                                          if (mounted) {
+                                            setState(() {
+                                              _refreshEpisodes(
+                                                refreshNewCount: true,
+                                              );
+                                            });
+                                          }
                                         }),
                                   ),
                                 ],
@@ -892,6 +928,10 @@ class _PodcastDetailState extends State<PodcastDetail> {
                                                 File(
                                                   "${widget.podcastLocal!.imagePath}",
                                                 ),
+                                                cacheWidth: cacheDimension(
+                                                  context,
+                                                  100,
+                                                ),
                                                 errorBuilder: (context, _, _) {
                                                   return ColoredBox(
                                                     color: color,
@@ -937,13 +977,7 @@ class _PodcastDetailState extends State<PodcastDetail> {
                               ),
                               if (!widget.hide)
                                 FutureBuilder<List<EpisodeBrief>>(
-                                  future: _getRssItem(
-                                    widget.podcastLocal!,
-                                    count: _top,
-                                    reverse: _reverse,
-                                    filter: _filter,
-                                    query: _query,
-                                  ),
+                                  future: _episodesFuture,
                                   builder: (context, snapshot) {
                                     if (snapshot.hasData) {
                                       if (_selectAll!) {

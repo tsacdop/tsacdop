@@ -9,6 +9,7 @@ import '../type/episodebrief.dart';
 import '../type/playlist.dart';
 import '../util/extension_helper.dart';
 import '../widgets/general_dialog.dart';
+import '../widgets/image_cache_helper.dart';
 
 class PlaylistDetail extends StatefulWidget {
   final Playlist playlist;
@@ -96,7 +97,7 @@ class _PlaylistDetailState extends State<PlaylistDetail> {
         builder: (_, data, _) {
           final playlist = data.firstWhereOrNull((e) => e == widget.playlist);
           final episodes = playlist?.episodes ?? [];
-          return ReorderableListView(
+          return ReorderableListView.builder(
             onReorderItem: (oldIndex, newIndex) {
               if (widget.playlist.isQueue) {
                 context.read<AudioPlayerNotifier>().reorderPlaylist(
@@ -114,7 +115,9 @@ class _PlaylistDetailState extends State<PlaylistDetail> {
               }
             },
             scrollDirection: Axis.vertical,
-            children: episodes.map<Widget>((episode) {
+            itemCount: episodes.length,
+            itemBuilder: (context, index) {
+              final episode = episodes[index];
               return _PlaylistItem(
                 episode,
                 key: ValueKey(episode!.enclosureUrl),
@@ -128,7 +131,7 @@ class _PlaylistDetailState extends State<PlaylistDetail> {
                 },
                 reset: _resetSelected,
               );
-            }).toList(),
+            },
           );
         },
       ),
@@ -156,30 +159,16 @@ class _PlaylistItem extends StatefulWidget {
 class __PlaylistItemState extends State<_PlaylistItem>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
-  late Animation _animation;
-  double? _fraction;
+  late Animation<double> _animation;
 
   @override
   void initState() {
     super.initState();
-    _fraction = 0;
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 500),
     );
-    _animation = Tween(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        if (mounted) {
-          setState(() => _fraction = _animation.value);
-        }
-      });
-    _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _controller.stop();
-      } else if (status == AnimationStatus.dismissed) {
-        _controller.stop();
-      }
-    });
+    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
   }
 
   @override
@@ -218,6 +207,10 @@ class __PlaylistItemState extends State<_PlaylistItem>
     final s = context.s;
     final episode = widget.episode!;
     final c = episode.backgroudColor(context);
+    final avatarChild = CircleAvatar(
+      backgroundColor: c.withValues(alpha: 0.5),
+      backgroundImage: resizedEpisodeAvatar(episode, 40, context),
+    );
     return SizedBox(
       height: 90.0,
       child: Column(
@@ -227,7 +220,7 @@ class __PlaylistItemState extends State<_PlaylistItem>
             child: ListTile(
               contentPadding: EdgeInsets.symmetric(vertical: 8),
               onTap: () {
-                if (_fraction == 0) {
+                if (_animation.value == 0) {
                   _controller.forward();
                   widget.onSelect(episode);
                 } else {
@@ -249,26 +242,33 @@ class __PlaylistItemState extends State<_PlaylistItem>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.unfold_more, color: c),
-                  Transform(
-                    alignment: FractionalOffset.center,
-                    transform: Matrix4.identity()
-                      ..setEntry(3, 2, 0.001)
-                      ..rotateY(math.pi * _fraction!),
-                    child: _fraction! < 0.5
-                        ? CircleAvatar(
-                            backgroundColor: c.withValues(alpha: 0.5),
-                            backgroundImage: episode.avatarImage,
-                          )
-                        : CircleAvatar(
-                            backgroundColor: context.accentColor.withAlpha(70),
-                            child: Transform(
-                              alignment: FractionalOffset.center,
-                              transform: Matrix4.identity()
-                                ..setEntry(3, 2, 0.001)
-                                ..rotateY(math.pi),
-                              child: Icon(Icons.done),
-                            ),
-                          ),
+                  RepaintBoundary(
+                    child: AnimatedBuilder(
+                      animation: _animation,
+                      child: avatarChild,
+                      builder: (context, child) {
+                        final fraction = _animation.value;
+                        return Transform(
+                          alignment: FractionalOffset.center,
+                          transform: Matrix4.identity()
+                            ..setEntry(3, 2, 0.001)
+                            ..rotateY(math.pi * fraction),
+                          child: fraction < 0.5
+                              ? child
+                              : CircleAvatar(
+                                  backgroundColor:
+                                      context.accentColor.withAlpha(70),
+                                  child: Transform(
+                                    alignment: FractionalOffset.center,
+                                    transform: Matrix4.identity()
+                                      ..setEntry(3, 2, 0.001)
+                                      ..rotateY(math.pi),
+                                    child: Icon(Icons.done),
+                                  ),
+                                ),
+                        );
+                      },
+                    ),
                   ),
                 ],
               ),

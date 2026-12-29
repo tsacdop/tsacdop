@@ -24,6 +24,8 @@ class DownloadButton extends StatefulWidget {
 }
 
 class _DownloadButtonState extends State<DownloadButton> {
+  String? _syncedCompleteUrl;
+
   Future<void> _requestDownload(EpisodeBrief? episode) async {
     final downloadUsingData = await KeyValueStorage(downloadUsingDataKey)
         .getBool(defaultValue: true, reverse: true);
@@ -105,12 +107,38 @@ class _DownloadButtonState extends State<DownloadButton> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<DownloadState>(
-      builder: (_, downloader, _) {
-        var task = Provider.of<DownloadState>(
+    return Selector<
+      DownloadState,
+      ({DownloadTaskStatus? status, int? progress, String? taskId})
+    >(
+      selector: (_, downloader) {
+        final task = downloader.episodeToTask(widget.episode);
+        return (
+          status: task.status,
+          progress: task.progress,
+          taskId: task.taskId,
+        );
+      },
+      builder: (context, _, _) {
+        final task = Provider.of<DownloadState>(
           context,
           listen: false,
         ).episodeToTask(widget.episode);
+        if (task.status == DownloadTaskStatus.complete) {
+          final url = task.episode?.enclosureUrl;
+          if (url != null && _syncedCompleteUrl != url) {
+            _syncedCompleteUrl = url;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              Provider.of<AudioPlayerNotifier>(
+                context,
+                listen: false,
+              ).updateMediaItem(task.episode!);
+            });
+          }
+        } else {
+          _syncedCompleteUrl = null;
+        }
         return Row(
           children: <Widget>[
             _downloadButton(task, context),
@@ -218,10 +246,6 @@ class _DownloadButtonState extends State<DownloadButton> {
           ),
         );
       case DownloadTaskStatus.complete:
-        Provider.of<AudioPlayerNotifier>(
-          context,
-          listen: false,
-        ).updateMediaItem(task.episode!);
         return Material(
           color: Colors.transparent,
           child: InkWell(

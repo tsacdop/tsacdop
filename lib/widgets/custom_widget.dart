@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../type/episodebrief.dart';
 import '../util/extension_helper.dart';
 import 'episodegrid.dart';
+import 'image_cache_helper.dart';
 
 const kTwoPi = math.pi * 2;
 const kPi = math.pi;
@@ -69,7 +70,7 @@ class MultiSelectPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(MultiSelectPainter oldDelegate) {
-    return false;
+    return oldDelegate.color != color;
   }
 }
 
@@ -212,7 +213,7 @@ class ListenedPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(ListenedPainter oldDelegate) {
-    return false;
+    return oldDelegate._color != _color || oldDelegate.stroke != stroke;
   }
 }
 
@@ -246,7 +247,7 @@ class ListenedAllPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(ListenedAllPainter oldDelegate) {
-    return false;
+    return oldDelegate.color != color || oldDelegate.stroke != stroke;
   }
 }
 
@@ -281,7 +282,7 @@ class MarkListenedPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(MarkListenedPainter oldDelegate) {
-    return false;
+    return oldDelegate.color != color || oldDelegate.stroke != stroke;
   }
 }
 
@@ -291,14 +292,18 @@ class HideListenedPainter extends CustomPainter {
   Color? backgroundColor;
   double? fraction;
   double stroke;
+  final Animation<double>? _animation;
   HideListenedPainter({
     this.color,
     this.stroke = 1.0,
     this.backgroundColor,
     this.fraction,
-  });
+    Animation<double>? animation,
+  }) : _animation = animation,
+       super(repaint: animation);
   @override
   void paint(Canvas canvas, Size size) {
+    final currentFraction = _animation?.value ?? fraction ?? 0.0;
     var paint = Paint()
       ..color = color!
       ..strokeWidth = stroke
@@ -323,11 +328,11 @@ class HideListenedPainter extends CustomPainter {
     path.lineTo(size.width * 2 / 3, size.height * 3 / 4);
 
     canvas.drawPath(path, paint);
-    if (fraction! > 0) {
+    if (currentFraction > 0) {
       canvas.drawLine(
         Offset(size.width, size.height) / 5,
         Offset(size.width, size.height) / 5 +
-            Offset(size.width, size.height) * 3 / 5 * fraction!,
+            Offset(size.width, size.height) * 3 / 5 * currentFraction,
         linePaint,
       );
     }
@@ -335,7 +340,11 @@ class HideListenedPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(HideListenedPainter oldDelegate) {
-    return oldDelegate.fraction != fraction;
+    return oldDelegate.fraction != fraction ||
+        oldDelegate._animation != _animation ||
+        oldDelegate.color != color ||
+        oldDelegate.backgroundColor != backgroundColor ||
+        oldDelegate.stroke != stroke;
   }
 }
 
@@ -348,8 +357,7 @@ class HideListened extends StatefulWidget {
 
 class _HideListenedState extends State<HideListened>
     with SingleTickerProviderStateMixin {
-  double _fraction = 0.0;
-  late Animation animation;
+  late Animation<double> _animation;
   late AnimationController _controller;
   @override
   void initState() {
@@ -358,15 +366,8 @@ class _HideListenedState extends State<HideListened>
       vsync: this,
       duration: Duration(milliseconds: 400),
     );
-    animation = Tween(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        if (mounted) {
-          setState(() {
-            _fraction = animation.value;
-          });
-        }
-      });
-    if (widget.hideListened!) _controller.forward();
+    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
+    if (widget.hideListened!) _controller.value = 1.0;
   }
 
   @override
@@ -389,11 +390,13 @@ class _HideListenedState extends State<HideListened>
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: HideListenedPainter(
-        fraction: _fraction,
-        color: context.textColor,
-        backgroundColor: context.accentColor,
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: HideListenedPainter(
+          animation: _animation,
+          color: context.textColor,
+          backgroundColor: context.accentColor,
+        ),
       ),
     );
   }
@@ -436,8 +439,8 @@ class AddToPlaylistPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(CustomPainter oldDelegate) {
-    return true;
+  bool shouldRepaint(AddToPlaylistPainter oldDelegate) {
+    return oldDelegate.color != color || oldDelegate.textColor != textColor;
   }
 }
 
@@ -482,7 +485,8 @@ class RemoveNewFlagPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(RemoveNewFlagPainter oldDelegate) => false;
+  bool shouldRepaint(RemoveNewFlagPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.textColor != textColor;
 
   @override
   bool shouldRebuildSemantics(RemoveNewFlagPainter oldDelegate) => false;
@@ -491,16 +495,21 @@ class RemoveNewFlagPainter extends CustomPainter {
 //Wave play indicator
 class WavePainter extends CustomPainter {
   final double _fraction;
-  late double _value;
   final Color _color;
-  WavePainter(this._fraction, this._color);
+  final Animation<double>? _animation;
+  final bool _animate;
+  WavePainter(
+    this._fraction,
+    this._color, {
+    Animation<double>? animation,
+    bool animate = true,
+  }) : _animation = animation,
+       _animate = animate,
+       super(repaint: animate ? animation : null);
   @override
   void paint(Canvas canvas, Size size) {
-    if (_fraction < 0.5) {
-      _value = _fraction;
-    } else {
-      _value = 1 - _fraction;
-    }
+    final fraction = _animate ? (_animation?.value ?? _fraction) : _fraction;
+    final value = fraction < 0.5 ? fraction : 1 - fraction;
     var path = Path();
     var paint = Paint()
       ..color = _color
@@ -508,37 +517,40 @@ class WavePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
     path.moveTo(0, size.height / 2);
-    path.lineTo(0, size.height / 2 + size.height * _value * 0.2);
+    path.lineTo(0, size.height / 2 + size.height * value * 0.2);
     path.moveTo(0, size.height / 2);
-    path.lineTo(0, size.height / 2 - size.height * _value * 0.2);
+    path.lineTo(0, size.height / 2 - size.height * value * 0.2);
     path.moveTo(size.width / 4, size.height / 2);
-    path.lineTo(size.width / 4, size.height / 2 + size.height * _value * 0.8);
+    path.lineTo(size.width / 4, size.height / 2 + size.height * value * 0.8);
     path.moveTo(size.width / 4, size.height / 2);
-    path.lineTo(size.width / 4, size.height / 2 - size.height * _value * 0.8);
+    path.lineTo(size.width / 4, size.height / 2 - size.height * value * 0.8);
     path.moveTo(size.width / 2, size.height / 2);
-    path.lineTo(size.width / 2, size.height / 2 + size.height * _value * 0.5);
+    path.lineTo(size.width / 2, size.height / 2 + size.height * value * 0.5);
     path.moveTo(size.width / 2, size.height / 2);
-    path.lineTo(size.width / 2, size.height / 2 - size.height * _value * 0.5);
+    path.lineTo(size.width / 2, size.height / 2 - size.height * value * 0.5);
     path.moveTo(size.width * 3 / 4, size.height / 2);
     path.lineTo(
       size.width * 3 / 4,
-      size.height / 2 + size.height * _value * 0.6,
+      size.height / 2 + size.height * value * 0.6,
     );
     path.moveTo(size.width * 3 / 4, size.height / 2);
     path.lineTo(
       size.width * 3 / 4,
-      size.height / 2 - size.height * _value * 0.6,
+      size.height / 2 - size.height * value * 0.6,
     );
     path.moveTo(size.width, size.height / 2);
-    path.lineTo(size.width, size.height / 2 + size.height * _value * 0.2);
+    path.lineTo(size.width, size.height / 2 + size.height * value * 0.2);
     path.moveTo(size.width, size.height / 2);
-    path.lineTo(size.width, size.height / 2 - size.height * _value * 0.2);
+    path.lineTo(size.width, size.height / 2 - size.height * value * 0.2);
     canvas.drawPath(path, paint);
   }
 
   @override
   bool shouldRepaint(WavePainter oldDelegate) {
-    return oldDelegate._fraction != _fraction;
+    return oldDelegate._fraction != _fraction ||
+        oldDelegate._color != _color ||
+        oldDelegate._animate != _animate ||
+        oldDelegate._animation != _animation;
   }
 }
 
@@ -552,8 +564,6 @@ class WaveLoader extends StatefulWidget {
 
 class _WaveLoaderState extends State<WaveLoader>
     with SingleTickerProviderStateMixin {
-  double _fraction = 0.0;
-  late Animation animation;
   late AnimationController _controller;
   @override
   void initState() {
@@ -562,22 +572,21 @@ class _WaveLoaderState extends State<WaveLoader>
       vsync: this,
       duration: Duration(milliseconds: 1000),
     );
-    animation = Tween(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        if (mounted) {
-          setState(() {
-            _fraction = animation.value;
-          });
-        }
-      });
-    _controller.forward();
-    _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _controller.reset();
-      } else if (status == AnimationStatus.dismissed) {
-        _controller.forward();
+    if (widget.animate) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(WaveLoader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animate != widget.animate) {
+      if (widget.animate) {
+        _controller.repeat();
+      } else {
+        _controller.stop();
       }
-    });
+    }
   }
 
   @override
@@ -588,10 +597,14 @@ class _WaveLoaderState extends State<WaveLoader>
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: WavePainter(
-        widget.animate ? _fraction : 1,
-        widget.color ?? Colors.white,
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: WavePainter(
+          widget.animate ? 0.0 : 1.0,
+          widget.color ?? Colors.white,
+          animation: _controller,
+          animate: widget.animate,
+        ),
       ),
     );
   }
@@ -644,8 +657,8 @@ class LovePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(CustomPainter oldDelegate) {
-    return true;
+  bool shouldRepaint(LovePainter oldDelegate) {
+    return false;
   }
 }
 
@@ -655,7 +668,13 @@ class LinePainter extends CustomPainter {
   final double _fraction;
   late Paint _paint;
   final Color _maincolor;
-  LinePainter(this._fraction, this._maincolor) {
+  final Animation<double>? _animation;
+  LinePainter(
+    this._fraction,
+    this._maincolor, {
+    Animation<double>? animation,
+  }) : _animation = animation,
+       super(repaint: animation) {
     _paint = Paint()
       ..color = _maincolor
       ..strokeWidth = 2.0
@@ -664,16 +683,19 @@ class LinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final fraction = _animation?.value ?? _fraction;
     canvas.drawLine(
       Offset(0, size.height / 2.0),
-      Offset(size.width * _fraction, size.height / 2.0),
+      Offset(size.width * fraction, size.height / 2.0),
       _paint,
     );
   }
 
   @override
   bool shouldRepaint(LinePainter oldDelegate) {
-    return oldDelegate._fraction != _fraction;
+    return oldDelegate._fraction != _fraction ||
+        oldDelegate._maincolor != _maincolor ||
+        oldDelegate._animation != _animation;
   }
 }
 
@@ -686,8 +708,6 @@ class LineLoader extends StatefulWidget {
 
 class _LineLoaderState extends State<LineLoader>
     with SingleTickerProviderStateMixin {
-  double _fraction = 0.0;
-  late Animation animation;
   late AnimationController controller;
   @override
   void initState() {
@@ -695,23 +715,7 @@ class _LineLoaderState extends State<LineLoader>
     controller = AnimationController(
       vsync: this,
       duration: Duration(milliseconds: 500),
-    );
-    animation = Tween(begin: 0.0, end: 1.0).animate(controller)
-      ..addListener(() {
-        if (mounted) {
-          setState(() {
-            _fraction = animation.value;
-          });
-        }
-      });
-    controller.forward();
-    controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        controller.reset();
-      } else if (status == AnimationStatus.dismissed) {
-        controller.forward();
-      }
-    });
+    )..repeat();
   }
 
   @override
@@ -722,7 +726,11 @@ class _LineLoaderState extends State<LineLoader>
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(painter: LinePainter(_fraction, context.accentColor));
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: LinePainter(0.0, context.accentColor, animation: controller),
+      ),
+    );
   }
 }
 
@@ -735,34 +743,15 @@ class ImageRotate extends StatefulWidget {
 
 class _ImageRotateState extends State<ImageRotate>
     with SingleTickerProviderStateMixin {
-  late Animation _animation;
   late AnimationController _controller;
-  late double _value;
 
   @override
   void initState() {
     super.initState();
-    _value = 0;
     _controller = AnimationController(
       vsync: this,
       duration: Duration(milliseconds: 2000),
-    );
-    _animation = Tween(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        if (mounted) {
-          setState(() {
-            _value = _animation.value;
-          });
-        }
-      });
-    _controller.forward();
-    _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _controller.reset();
-      } else if (status == AnimationStatus.dismissed) {
-        _controller.forward();
-      }
-    });
+    )..repeat();
   }
 
   @override
@@ -773,16 +762,22 @@ class _ImageRotateState extends State<ImageRotate>
 
   @override
   Widget build(BuildContext context) {
-    return Transform.rotate(
-      angle: 2 * math.pi * _value,
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 10.0),
-        child: SizedBox(
-          width: 30,
-          height: 30,
-          child: CircleAvatar(
-            backgroundColor: widget.episodeItem!.backgroudColor(context),
-            backgroundImage: widget.episodeItem!.avatarImage,
+    return RepaintBoundary(
+      child: RotationTransition(
+        turns: _controller,
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 10.0),
+          child: SizedBox(
+            width: 30,
+            height: 30,
+            child: CircleAvatar(
+              backgroundColor: widget.episodeItem!.backgroudColor(context),
+              backgroundImage: resizedEpisodeAvatar(
+                widget.episodeItem!,
+                30,
+                context,
+              ),
+            ),
           ),
         ),
       ),
@@ -799,7 +794,7 @@ class LoveOpen extends StatefulWidget {
 
 class _LoveOpenState extends State<LoveOpen>
     with SingleTickerProviderStateMixin {
-  late Animation _animationA;
+  late Animation<double> _animationA;
   late AnimationController _controller;
 
   @override
@@ -810,10 +805,7 @@ class _LoveOpenState extends State<LoveOpen>
       duration: Duration(milliseconds: 1000),
     );
 
-    _animationA = Tween(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        if (mounted) setState(() {});
-      });
+    _animationA = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
 
     _controller.forward();
     _controller.addStatusListener((status) {
@@ -833,7 +825,7 @@ class _LoveOpenState extends State<LoveOpen>
     alignment: Alignment.centerLeft,
     padding: EdgeInsets.only(left: value),
     child: ScaleTransition(
-      scale: _animationA as Animation<double>,
+      scale: _animationA,
       alignment: Alignment.center,
       child: Transform.rotate(
         angle: angle,
@@ -848,34 +840,36 @@ class _LoveOpenState extends State<LoveOpen>
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 50,
-      height: 50,
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              _littleHeart(0.5, 10, -math.pi / 6),
-              _littleHeart(1.2, 3, 0),
-            ],
-          ),
-          Row(
-            children: <Widget>[
-              _littleHeart(0.8, 6, math.pi * 1.5),
-              _littleHeart(0.9, 24, math.pi / 2),
-            ],
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: <Widget>[
-              _littleHeart(1, 8, -math.pi * 0.7),
-              _littleHeart(0.8, 8, math.pi),
-              _littleHeart(0.6, 3, -math.pi * 1.2),
-            ],
-          ),
-        ],
+    return RepaintBoundary(
+      child: Container(
+        width: 50,
+        height: 50,
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                _littleHeart(0.5, 10, -math.pi / 6),
+                _littleHeart(1.2, 3, 0),
+              ],
+            ),
+            Row(
+              children: <Widget>[
+                _littleHeart(0.8, 6, math.pi * 1.5),
+                _littleHeart(0.9, 24, math.pi / 2),
+              ],
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: <Widget>[
+                _littleHeart(1, 8, -math.pi * 0.7),
+                _littleHeart(0.8, 8, math.pi),
+                _littleHeart(0.6, 3, -math.pi * 1.2),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -893,26 +887,17 @@ class HeartSet extends StatefulWidget {
 
 class _HeartSetState extends State<HeartSet>
     with SingleTickerProviderStateMixin {
-  late Animation _animation;
+  late Animation<double> _animation;
   late AnimationController _controller;
-  late double _value;
   @override
   void initState() {
     super.initState();
-    _value = 0;
     _controller = AnimationController(
       vsync: this,
       duration: Duration(seconds: 2),
     );
 
-    _animation = Tween(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        if (mounted) {
-          setState(() {
-            _value = _animation.value;
-          });
-        }
-      });
+    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
 
     _controller.forward();
     _controller.addStatusListener((status) {
@@ -930,14 +915,22 @@ class _HeartSetState extends State<HeartSet>
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: widget.height,
-      width: widget.width,
-      alignment: Alignment(0.5, 1 - _value),
-      child: Icon(
-        Icons.favorite,
-        color: Colors.blue.withValues(alpha: 0.7),
-        size: 20 * _value,
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _animation,
+        builder: (context, _) {
+          final value = _animation.value;
+          return Container(
+            height: widget.height,
+            width: widget.width,
+            alignment: Alignment(0.5, 1 - value),
+            child: Icon(
+              Icons.favorite,
+              color: Colors.blue.withValues(alpha: 0.7),
+              size: 20 * value,
+            ),
+          );
+        },
       ),
     );
   }
@@ -954,26 +947,17 @@ class HeartOpen extends StatefulWidget {
 
 class _HeartOpenState extends State<HeartOpen>
     with SingleTickerProviderStateMixin {
-  late Animation _animation;
+  late Animation<double> _animation;
   late AnimationController _controller;
-  late double _value;
   @override
   void initState() {
     super.initState();
-    _value = 0;
     _controller = AnimationController(
       vsync: this,
       duration: Duration(seconds: 2),
     );
 
-    _animation = Tween(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        if (mounted) {
-          setState(() {
-            _value = _animation.value;
-          });
-        }
-      });
+    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
 
     _controller.forward();
     _controller.addStatusListener((status) {
@@ -989,18 +973,18 @@ class _HeartOpenState extends State<HeartOpen>
     super.dispose();
   }
 
-  Widget _position(int i) {
+  Widget _position(int i, double value) {
     var scale = _list[i];
     var position = _list[i + 1];
     return Positioned(
       left: widget.width! * position,
-      bottom: widget.height! * _value * scale,
+      bottom: widget.height! * value * scale,
       child: Icon(
         Icons.favorite,
-        color: _value > 0.5
-            ? Colors.red.withValues(alpha: 2 - _value * 2)
+        color: value > 0.5
+            ? Colors.red.withValues(alpha: 2 - value * 2)
             : Colors.red,
-        size: 20 * _value * scale,
+        size: 20 * value * scale,
       ),
     );
   }
@@ -1012,20 +996,28 @@ class _HeartOpenState extends State<HeartOpen>
   final List<int> _index = List<int>.generate(19, (index) => index);
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      children: <Widget>[
-        Container(
-          height: widget.height,
-          width: widget.width,
-          alignment: Alignment(0.5, 1 - _value),
-          child: Icon(
-            Icons.favorite,
-            color: Colors.blue.withValues(alpha: 0.7),
-            size: 20 * _value,
-          ),
-        ),
-        ..._index.map<Widget>(_position),
-      ],
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _animation,
+        builder: (context, _) {
+          final value = _animation.value;
+          return Stack(
+            children: <Widget>[
+              Container(
+                height: widget.height,
+                width: widget.width,
+                alignment: Alignment(0.5, 1 - value),
+                child: Icon(
+                  Icons.favorite,
+                  color: Colors.blue.withValues(alpha: 0.7),
+                  size: 20 * value,
+                ),
+              ),
+              ..._index.map<Widget>((i) => _position(i, value)),
+            ],
+          );
+        },
+      ),
     );
   }
 }
@@ -1205,7 +1197,10 @@ class DownloadPainter extends CustomPainter {
   bool shouldRepaint(DownloadPainter oldDelegate) {
     return oldDelegate.fraction != fraction ||
         oldDelegate.progress != progress ||
-        oldDelegate.pauseProgress != pauseProgress;
+        oldDelegate.pauseProgress != pauseProgress ||
+        oldDelegate.color != color ||
+        oldDelegate.progressColor != progressColor ||
+        oldDelegate.stroke != stroke;
   }
 }
 
@@ -1301,6 +1296,10 @@ class _MeteorLoaderState extends State<MeteorLoader>
     _MeteorTrack(0.34, 0.66, 0.56, 0.92, 0.89, 0.18, 0.68),
   ];
 
+  static final _painters = <Meteor>[
+    for (final track in _tracks) Meteor(strokeWidth: 2.2 * track.scale),
+  ];
+
   late final AnimationController controller;
 
   @override
@@ -1322,27 +1321,33 @@ class _MeteorLoaderState extends State<MeteorLoader>
   Widget build(BuildContext context) {
     return Positioned.fill(
       child: IgnorePointer(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return AnimatedBuilder(
-              animation: controller,
-              builder: (context, _) {
-                return Stack(
-                  clipBehavior: Clip.hardEdge,
-                  children: [
-                    for (final track in _tracks)
-                      _buildMeteor(track, constraints.biggest),
-                  ],
-                );
-              },
-            );
-          },
+        child: RepaintBoundary(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return AnimatedBuilder(
+                animation: controller,
+                builder: (context, _) {
+                  return Stack(
+                    clipBehavior: Clip.hardEdge,
+                    children: [
+                      for (var i = 0; i < _tracks.length; i++)
+                        _buildMeteor(
+                          _tracks[i],
+                          _painters[i],
+                          constraints.biggest,
+                        ),
+                    ],
+                  );
+                },
+              );
+            },
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildMeteor(_MeteorTrack track, Size area) {
+  Widget _buildMeteor(_MeteorTrack track, Meteor painter, Size area) {
     var phase = controller.value - track.delay;
     if (phase < 0) phase += 1;
     final progress = phase / track.duration;
@@ -1363,7 +1368,7 @@ class _MeteorLoaderState extends State<MeteorLoader>
         child: SizedBox(
           width: height * 0.48,
           height: height,
-          child: CustomPaint(painter: Meteor(strokeWidth: 2.2 * track.scale)),
+          child: CustomPaint(painter: painter),
         ),
       ),
     );
@@ -1449,7 +1454,10 @@ class TabIndicator extends CustomPainter {
 
   @override
   bool shouldRepaint(TabIndicator oldDelegate) {
-    return oldDelegate.fraction != fraction || oldDelegate.index != index;
+    return oldDelegate.fraction != fraction ||
+        oldDelegate.index != index ||
+        oldDelegate.color != color ||
+        oldDelegate.accentColor != accentColor;
   }
 }
 
@@ -1610,23 +1618,19 @@ class UpDownIndicator extends StatefulWidget {
 
 class _UpDownIndicatorState extends State<UpDownIndicator>
     with SingleTickerProviderStateMixin {
-  late double _value;
   late AnimationController _controller;
-  late Animation _animation;
+  late Animation<double> _animation;
   @override
   void initState() {
     super.initState();
-    _value = 0;
     _controller = AnimationController(
       vsync: this,
       duration: Duration(milliseconds: 300),
     );
-    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        setState(() {
-          _value = _animation.value;
-        });
-      });
+    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
+    if (widget.status == true) {
+      _controller.value = 1.0;
+    }
   }
 
   @override
@@ -1645,17 +1649,26 @@ class _UpDownIndicatorState extends State<UpDownIndicator>
 
   @override
   Widget build(BuildContext context) {
-    return Transform.rotate(
-      angle: widget.status! ? math.pi * _value : -math.pi * _value,
-      child: Icon(Icons.keyboard_arrow_down, color: widget.color),
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _animation,
+        child: Icon(Icons.keyboard_arrow_down, color: widget.color),
+        builder: (context, child) => Transform.rotate(
+          angle: widget.status!
+              ? math.pi * _animation.value
+              : -math.pi * _animation.value,
+          child: child,
+        ),
+      ),
     );
   }
 }
 
 class CircleProgressIndicator extends CustomPainter {
   final int progress;
+  final Color color;
   late Paint _paint;
-  CircleProgressIndicator(this.progress, {required Color color}) {
+  CircleProgressIndicator(this.progress, {required this.color}) {
     _paint = Paint()
       ..color = color
       ..strokeWidth = 2.0
@@ -1681,6 +1694,6 @@ class CircleProgressIndicator extends CustomPainter {
 
   @override
   bool shouldRepaint(CircleProgressIndicator oldDelegate) {
-    return oldDelegate.progress != progress;
+    return oldDelegate.progress != progress || oldDelegate.color != color;
   }
 }

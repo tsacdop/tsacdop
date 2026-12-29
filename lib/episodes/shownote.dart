@@ -8,39 +8,80 @@ import 'package:tsacdop/state/setting_state.dart';
 import 'package:tsacdop/type/episodebrief.dart';
 import 'package:tsacdop/util/extension_helper.dart';
 
-class ShowNote extends StatelessWidget {
+class ShowNote extends StatefulWidget {
   final EpisodeBrief? episode;
   const ShowNote({this.episode, super.key});
 
   @override
+  State<ShowNote> createState() => _ShowNoteState();
+}
+
+class _ShowNoteState extends State<ShowNote> {
+  static final _emptyParagraphRegExp = RegExp(r'\s?<p>(<br>)?</p>\s?');
+
+  late Future<String?> _descriptionFuture;
+  String? _cachedRawDescription;
+  String? _cachedTimestampDescription;
+
+  @override
+  void initState() {
+    super.initState();
+    _descriptionFuture = _getSDescription(widget.episode!.enclosureUrl);
+  }
+
+  @override
+  void didUpdateWidget(covariant ShowNote oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.episode?.enclosureUrl != widget.episode?.enclosureUrl) {
+      _cachedRawDescription = null;
+      _cachedTimestampDescription = null;
+      _descriptionFuture = _getSDescription(widget.episode!.enclosureUrl);
+    }
+  }
+
+  String _withTimestamps(String rawDescription) {
+    if (_cachedRawDescription == rawDescription &&
+        _cachedTimestampDescription != null) {
+      return _cachedTimestampDescription!;
+    }
+    var description = rawDescription;
+    if (!description.contains('#t=')) {
+      final linkList = linkify(
+        description,
+        options: LinkifyOptions(humanize: false),
+        linkifiers: [TimeStampLinkifier()],
+      );
+      for (final element in linkList) {
+        if (element is TimeStampElement) {
+          final time = element.timeStamp;
+          description = description.replaceFirst(
+            time,
+            '<a rel="nofollow" href = "#t=$time">$time</a>',
+          );
+        }
+      }
+    }
+    _cachedRawDescription = rawDescription;
+    _cachedTimestampDescription = description;
+    return description;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final audio = context.watch<AudioPlayerNotifier>();
+    final audio = context.read<AudioPlayerNotifier>();
     final s = context.s;
     return FutureBuilder<String?>(
-      future: _getSDescription(episode!.enclosureUrl),
+      future: _descriptionFuture,
       builder: (context, snapshot) {
         if (snapshot.hasData) {
-          var description = snapshot.data!;
-          if (description.isNotEmpty) {
-            return Selector<AudioPlayerNotifier, EpisodeBrief?>(
-              selector: (_, audio) => audio.episode,
-              builder: (_, playEpisode, _) {
-                if (playEpisode == episode && !description.contains('#t=')) {
-                  final linkList = linkify(
-                    description,
-                    options: LinkifyOptions(humanize: false),
-                    linkifiers: [TimeStampLinkifier()],
-                  );
-                  for (final element in linkList) {
-                    if (element is TimeStampElement) {
-                      final time = element.timeStamp;
-                      description = description.replaceFirst(
-                        time,
-                        '<a rel="nofollow" href = "#t=$time">$time</a>',
-                      );
-                    }
-                  }
-                }
+          final rawDescription = snapshot.data!;
+          if (rawDescription.isNotEmpty) {
+            return Selector<AudioPlayerNotifier, bool>(
+              selector: (_, audio) => audio.episode == widget.episode,
+              builder: (_, isPlayingThisEpisode, _) {
+                final description = isPlayingThisEpisode
+                    ? _withTimestamps(rawDescription)
+                    : rawDescription;
                 return Selector<SettingState, TextStyle>(
                   selector: (_, settings) => settings.showNoteFontStyle,
                   builder: (_, data, _) => Html(
@@ -56,10 +97,10 @@ class ShowNote extends StatelessWidget {
                     },
                     data: description,
                     onLinkTap: (url, _, _) {
-                      if (url!.substring(0, 3) == '#t=') {
+                      if (url!.startsWith('#t=')) {
                         final seconds = _getTimeStamp(url);
-                        if (playEpisode == episode) {
-                          audio.seekTo(seconds! * 1000);
+                        if (isPlayingThisEpisode && seconds != null) {
+                          audio.seekTo(seconds * 1000);
                         }
                       } else {
                         url.launchUrl;
@@ -116,9 +157,8 @@ class ShowNote extends StatelessWidget {
 
   Future<String?> _getSDescription(String url) async {
     final dbHelper = DBHelper();
-    String description;
-    description = (await dbHelper.getDescription(url))!
-        .replaceAll(RegExp(r'\s?<p>(<br>)?</p>\s?'), '')
+    var description = (await dbHelper.getDescription(url))!
+        .replaceAll(_emptyParagraphRegExp, '')
         .replaceAll('\r', '')
         .trim();
     if (!description.contains('<')) {

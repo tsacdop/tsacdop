@@ -9,6 +9,7 @@ import 'package:tsacdop/state/audio_state.dart';
 import 'package:tsacdop/type/episodebrief.dart';
 import 'package:tsacdop/util/extension_helper.dart';
 import 'package:tsacdop/widgets/custom_widget.dart';
+import 'package:tsacdop/widgets/image_cache_helper.dart';
 
 class MenuBar extends StatefulWidget {
   final EpisodeBrief? episodeItem;
@@ -20,6 +21,27 @@ class MenuBar extends StatefulWidget {
 }
 
 class MenuBarState extends State<MenuBar> {
+  final _dbHelper = DBHelper();
+  late Future<bool> _likedFuture;
+  late Future<int> _listenedFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _likedFuture = _isLiked(widget.episodeItem!);
+    _listenedFuture = _isListened(widget.episodeItem!);
+  }
+
+  @override
+  void didUpdateWidget(covariant MenuBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.episodeItem?.enclosureUrl !=
+        widget.episodeItem?.enclosureUrl) {
+      _likedFuture = _isLiked(widget.episodeItem!);
+      _listenedFuture = _isListened(widget.episodeItem!);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final audio = Provider.of<AudioPlayerNotifier>(context, listen: false);
@@ -49,14 +71,17 @@ class MenuBarState extends State<MenuBar> {
                             ? Center()
                             : CircleAvatar(
                                 radius: 15,
-                                backgroundImage:
-                                    widget.episodeItem!.avatarImage,
+                                backgroundImage: resizedEpisodeAvatar(
+                                  widget.episodeItem!,
+                                  30,
+                                  context,
+                                ),
                               ),
                       ),
                     ),
                   ),
                   FutureBuilder<bool>(
-                    future: _isLiked(widget.episodeItem!),
+                    future: _likedFuture,
                     initialData: false,
                     builder: (context, snapshot) {
                       return (!snapshot.data!)
@@ -84,10 +109,11 @@ class MenuBarState extends State<MenuBar> {
                     },
                   ),
                   DownloadButton(episode: widget.episodeItem),
-                  Selector<AudioPlayerNotifier, List<EpisodeBrief?>>(
-                    selector: (_, audio) => audio.queue.episodes,
-                    builder: (_, data, _) {
-                      final inPlaylist = data.contains(widget.episodeItem);
+                  Selector<AudioPlayerNotifier, bool>(
+                    selector: (_, audio) =>
+                        audio.playlists.isNotEmpty &&
+                        audio.queue.episodes.contains(widget.episodeItem),
+                    builder: (_, inPlaylist, _) {
                       return inPlaylist
                           ? _buttonOnMenu(
                               child: Icon(
@@ -118,7 +144,7 @@ class MenuBarState extends State<MenuBar> {
                     },
                   ),
                   FutureBuilder<int>(
-                    future: _isListened(widget.episodeItem!),
+                    future: _listenedFuture,
                     initialData: 0,
                     builder: (context, snapshot) {
                       return snapshot.data == 0
@@ -217,38 +243,48 @@ class MenuBarState extends State<MenuBar> {
   }
 
   Future<int> _isListened(EpisodeBrief episode) async {
-    final dbHelper = DBHelper();
-    return await dbHelper.isListened(episode.enclosureUrl);
+    return _dbHelper.isListened(episode.enclosureUrl);
   }
 
   Future<void> _saveLiked(String url) async {
-    final dbHelper = DBHelper();
-    await dbHelper.setLiked(url);
-    if (mounted) setState(() {});
+    await _dbHelper.setLiked(url);
+    if (mounted) {
+      setState(() {
+        _likedFuture = _isLiked(widget.episodeItem!);
+      });
+    }
   }
 
   Future<void> _setUnliked(String url) async {
-    final dbHelper = DBHelper();
-    await dbHelper.setUniked(url);
-    if (mounted) setState(() {});
+    await _dbHelper.setUniked(url);
+    if (mounted) {
+      setState(() {
+        _likedFuture = _isLiked(widget.episodeItem!);
+      });
+    }
   }
 
   Future<void> _markListened(EpisodeBrief episode) async {
-    final dbHelper = DBHelper();
     final history = PlayHistory(episode.title, episode.enclosureUrl, 0, 1);
-    await dbHelper.saveHistory(history);
-    if (mounted) setState(() {});
+    await _dbHelper.saveHistory(history);
+    if (mounted) {
+      setState(() {
+        _listenedFuture = _isListened(widget.episodeItem!);
+      });
+    }
   }
 
   Future<void> _markNotListened(String url) async {
-    final dbHelper = DBHelper();
-    await dbHelper.markNotListened(url);
-    if (mounted) setState(() {});
+    await _dbHelper.markNotListened(url);
+    if (mounted) {
+      setState(() {
+        _listenedFuture = _isListened(widget.episodeItem!);
+      });
+    }
   }
 
   Future<bool> _isLiked(EpisodeBrief episode) async {
-    final dbHelper = DBHelper();
-    return await dbHelper.isLiked(episode.enclosureUrl);
+    return _dbHelper.isLiked(episode.enclosureUrl);
   }
 
   Widget _buttonOnMenu({Widget? child, VoidCallback? onTap}) => Material(

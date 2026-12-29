@@ -28,20 +28,16 @@ class PodcastManage extends StatefulWidget {
 class _PodcastManageState extends State<PodcastManage>
     with TickerProviderStateMixin {
   late bool _showSetting;
-  late double _menuValue;
   late AnimationController _controller;
   late AnimationController _menuController;
-  late Animation _animation;
-  late Animation _menuAnimation;
-  double? _fraction;
+  late Animation<double> _animation;
+  late Animation<double> _menuAnimation;
   int? _index;
 
   @override
   void initState() {
     super.initState();
     _showSetting = false;
-    _fraction = 0;
-    _menuValue = 0;
     _index = 0;
     _menuController = AnimationController(
       vsync: this,
@@ -51,18 +47,10 @@ class _PodcastManageState extends State<PodcastManage>
       vsync: this,
       duration: const Duration(milliseconds: 500),
     );
-    _animation = Tween(begin: 0.0, end: 1.0).animate(_controller)
-      ..addListener(() {
-        if (mounted) {
-          setState(() => _fraction = _animation.value);
-        }
-      });
-    _menuAnimation =
-        Tween(begin: 0.0, end: 1.0).animate(
-          CurvedAnimation(parent: _menuController, curve: Curves.ease),
-        )..addListener(() {
-          if (mounted) setState(() => _menuValue = _menuAnimation.value);
-        });
+    _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller);
+    _menuAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _menuController, curve: Curves.ease),
+    );
 
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
@@ -195,27 +183,34 @@ class _PodcastManageState extends State<PodcastManage>
                     if (_showSetting)
                       Positioned.fill(
                         top: 50,
-                        child: GestureDetector(
-                          onTap: () async {
-                            await _menuController.reverse();
-                            if (mounted) {
-                              setState(() => _showSetting = false);
-                            }
-                          },
-                          child: Container(
-                            color: context.background.withValues(
-                              alpha:
-                                  0.8 *
-                                  math.min(_menuController.value * 2, 1.0),
+                        child: AnimatedBuilder(
+                          animation: _menuController,
+                          builder: (context, _) => GestureDetector(
+                            onTap: () async {
+                              await _menuController.reverse();
+                              if (mounted) {
+                                setState(() => _showSetting = false);
+                              }
+                            },
+                            child: Container(
+                              color: context.background.withValues(
+                                alpha:
+                                    0.8 *
+                                    math.min(_menuController.value * 2, 1.0),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     Positioned(right: 30, bottom: 30, child: _saveButton()),
                     if (_showSetting)
-                      Positioned(
-                        right: 100 * _menuValue - 70,
-                        bottom: 100,
+                      AnimatedBuilder(
+                        animation: _menuAnimation,
+                        builder: (context, child) => Positioned(
+                          right: 100 * _menuAnimation.value - 70,
+                          bottom: 100,
+                          child: child!,
+                        ),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.start,
                           crossAxisAlignment: CrossAxisAlignment.end,
@@ -377,7 +372,7 @@ class _PodcastManageState extends State<PodcastManage>
       builder: (_, groupList, _) {
         if (groupList.orderChanged.contains(groupList.groups[_index!])) {
           _controller.forward();
-        } else if (_fraction! > 0) {
+        } else if (_animation.value > 0) {
           _controller.reverse();
         }
         return featureDiscoveryOverlay(
@@ -388,58 +383,67 @@ class _PodcastManageState extends State<PodcastManage>
           backgroundColor: Colors.cyan[600],
           description: s.featureDiscoveryEditGroupDes,
           buttonColor: Colors.cyan[500],
-          child: Transform(
-            alignment: FractionalOffset.center,
-            transform: Matrix4.identity()
-              ..setEntry(3, 2, 0.001)
-              ..rotateY(math.pi * _fraction!),
-            child: InkWell(
-              onTap: () async {
-                if (_fraction == 0) {
-                  !_showSetting
-                      ? _menuController.forward()
-                      : await _menuController.reverse();
-                  if (mounted) {
-                    setState(() {
-                      _showSetting = !_showSetting;
-                    });
-                  }
-                } else {
-                  groupList.saveOrder(groupList.groups[_index!]);
-                  groupList.drlFromOrderChanged(
-                    groupList.groups[_index!]!.name,
-                  );
-                  Fluttertoast.showToast(
-                    msg: context.s.toastSettingSaved,
-                    gravity: ToastGravity.BOTTOM,
-                  );
-                  _controller.reverse();
-                }
-              },
-              child: Container(
-                width: 50,
-                height: 50,
-                decoration: BoxDecoration(
-                  color: _fraction! > 0.5 ? Colors.red : context.accentColor,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.grey[700]!.withValues(alpha: 0.5),
-                      blurRadius: 1,
-                      offset: Offset(1, 1),
-                    ),
-                  ],
-                ),
-                alignment: Alignment.center,
-                child: _fraction! > 0.5
-                    ? Icon(LineIcons.save, color: Colors.white)
-                    : AnimatedIcon(
-                        color: Colors.white,
-                        icon: AnimatedIcons.menu_close,
-                        progress: _menuController,
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _animation,
+              builder: (context, _) {
+                final fraction = _animation.value;
+                return Transform(
+                  alignment: FractionalOffset.center,
+                  transform: Matrix4.identity()
+                    ..setEntry(3, 2, 0.001)
+                    ..rotateY(math.pi * fraction),
+                  child: InkWell(
+                    onTap: () async {
+                      if (fraction == 0) {
+                        !_showSetting
+                            ? _menuController.forward()
+                            : await _menuController.reverse();
+                        if (mounted) {
+                          setState(() {
+                            _showSetting = !_showSetting;
+                          });
+                        }
+                      } else {
+                        groupList.saveOrder(groupList.groups[_index!]);
+                        groupList.drlFromOrderChanged(
+                          groupList.groups[_index!]!.name,
+                        );
+                        Fluttertoast.showToast(
+                          msg: context.s.toastSettingSaved,
+                          gravity: ToastGravity.BOTTOM,
+                        );
+                        _controller.reverse();
+                      }
+                    },
+                    child: Container(
+                      width: 50,
+                      height: 50,
+                      decoration: BoxDecoration(
+                        color: fraction > 0.5
+                            ? Colors.red
+                            : context.accentColor,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.grey[700]!.withValues(alpha: 0.5),
+                            blurRadius: 1,
+                            offset: Offset(1, 1),
+                          ),
+                        ],
                       ),
-                // color: Colors.white,
-              ),
+                      alignment: Alignment.center,
+                      child: fraction > 0.5
+                          ? Icon(LineIcons.save, color: Colors.white)
+                          : AnimatedIcon(
+                              color: Colors.white,
+                              icon: AnimatedIcons.menu_close,
+                              progress: _menuController,
+                            ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         );

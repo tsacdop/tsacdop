@@ -40,10 +40,18 @@ class PlaySetting extends StatefulWidget {
 }
 
 class _PlaySettingState extends State<PlaySetting> {
+  late Future<bool> _markListenedSkipFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _markListenedSkipFuture = _getMarkListenedSkip();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<SettingState>();
-    final audio = context.watch<AudioPlayerNotifier>();
+    final settings = context.read<SettingState>();
+    final audio = context.read<AudioPlayerNotifier>();
     final s = context.s;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: context.overlay,
@@ -107,7 +115,7 @@ class _PlaySettingState extends State<PlaySetting> {
               ),
               FutureBuilder<bool>(
                 initialData: false,
-                future: _getMarkListenedSkip(),
+                future: _markListenedSkipFuture,
                 builder: (context, snapshot) => ListTile(
                   onTap: () => _saveMarkListenedSkip(!snapshot.data!),
                   contentPadding: EdgeInsets.only(
@@ -239,10 +247,7 @@ class _PlaySettingState extends State<PlaySetting> {
                   ),
                 ),
               ),
-              ListView(
-                physics: const BouncingScrollPhysics(),
-                shrinkWrap: true,
-                scrollDirection: Axis.vertical,
+              Column(
                 children: <Widget>[
                   ListTile(
                     contentPadding: EdgeInsets.only(left: 70.0, right: 20),
@@ -339,7 +344,11 @@ class _PlaySettingState extends State<PlaySetting> {
   Future<void> _saveMarkListenedSkip(bool boo) async {
     final storage = KeyValueStorage(markListenedAfterSkipKey);
     await storage.saveBool(boo);
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        _markListenedSkipFuture = Future.value(boo);
+      });
+    }
   }
 
   Widget _modeWidget(BuildContext context) {
@@ -535,6 +544,14 @@ class _NotificationLayout extends StatefulWidget {
 }
 
 class __NotificationLayoutState extends State<_NotificationLayout> {
+  late Future<int?> _layoutFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _layoutFuture = _getNotificationLayout();
+  }
+
   Future<int?> _getNotificationLayout() async {
     final storage = KeyValueStorage(notificationLayoutKey);
     var index = await storage.getInt(defaultValue: 0);
@@ -544,7 +561,11 @@ class __NotificationLayoutState extends State<_NotificationLayout> {
   Future<void> _setNotificationLayout(int index) async {
     final storage = KeyValueStorage(notificationLayoutKey);
     await storage.saveInt(index);
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        _layoutFuture = Future.value(index);
+      });
+    }
   }
 
   Widget _notificationIcon(Widget icon, String des) {
@@ -638,7 +659,7 @@ class __NotificationLayoutState extends State<_NotificationLayout> {
     return Padding(
       padding: EdgeInsets.fromLTRB(40, 0, 40, 30),
       child: FutureBuilder<int?>(
-        future: _getNotificationLayout(),
+        future: _layoutFuture,
         initialData: 0,
         builder: (context, snapshot) => Column(
           children: [
@@ -662,6 +683,14 @@ class _SpeedList extends StatefulWidget {
 }
 
 class __SpeedListState extends State<_SpeedList> {
+  late Future<List<double>> _speedListFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _speedListFuture = _getSpeedList();
+  }
+
   Future<List<double>> _getSpeedList() async {
     var storage = KeyValueStorage('speedListKey');
     return await storage.getSpeedList();
@@ -688,7 +717,7 @@ class __SpeedListState extends State<_SpeedList> {
         children: [
           Text(s.settingsSpeedsDes),
           FutureBuilder<List<double>>(
-            future: _getSpeedList(),
+            future: _speedListFuture,
             initialData: [],
             builder: (context, snapshot) {
               var speedSelected = snapshot.data;
@@ -716,7 +745,13 @@ class __SpeedListState extends State<_SpeedList> {
                               speedSelected!.add(e);
                             }
                             await _saveSpeedList(speedSelected);
-                            setState(() {});
+                            if (mounted) {
+                              setState(() {
+                                _speedListFuture = Future.value(
+                                  List<double>.from(speedSelected),
+                                );
+                              });
+                            }
                           },
                         ),
                       ),

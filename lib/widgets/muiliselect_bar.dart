@@ -14,6 +14,7 @@ import '../type/playlist.dart';
 import '../util/extension_helper.dart';
 import 'custom_widget.dart';
 import 'general_dialog.dart';
+import 'image_cache_helper.dart';
 
 class MultiSelectMenuBar extends StatefulWidget {
   const MultiSelectMenuBar({
@@ -46,6 +47,7 @@ class _MultiSelectMenuBarState extends State<MultiSelectMenuBar> {
   late bool _downloaded;
   late bool _showPlaylists;
   final _dbHelper = DBHelper();
+  final Map<String, Future<EpisodeBrief?>> _episodeFutures = {};
 
   @override
   void initState() {
@@ -59,6 +61,7 @@ class _MultiSelectMenuBarState extends State<MultiSelectMenuBar> {
 
   @override
   void didUpdateWidget(MultiSelectMenuBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedList != widget.selectedList) {
       setState(() {
         _liked = false;
@@ -67,7 +70,6 @@ class _MultiSelectMenuBarState extends State<MultiSelectMenuBar> {
         _inPlaylist = false;
         _showPlaylists = false;
       });
-      super.didUpdateWidget(oldWidget);
     }
   }
 
@@ -159,9 +161,11 @@ class _MultiSelectMenuBarState extends State<MultiSelectMenuBar> {
     return ifUseData;
   }
 
-  Future<EpisodeBrief?> _getEpisode(String url) async {
-    var dbHelper = DBHelper();
-    return await dbHelper.getRssItemWithUrl(url);
+  Future<EpisodeBrief?> _getEpisode(String url) {
+    return _episodeFutures.putIfAbsent(
+      url,
+      () => _dbHelper.getRssItemWithUrl(url),
+    );
   }
 
   Widget _buttonOnMenu({Widget? child, VoidCallback? onTap}) => Material(
@@ -265,8 +269,11 @@ class _MultiSelectMenuBarState extends State<MultiSelectMenuBar> {
                                               height: 30,
                                               width: 30,
                                               child: Image(
-                                                image:
-                                                    snapshot.data!.avatarImage,
+                                                image: resizedEpisodeAvatar(
+                                                  snapshot.data!,
+                                                  30,
+                                                  context,
+                                                ),
                                               ),
                                             );
                                           }
@@ -292,7 +299,7 @@ class _MultiSelectMenuBarState extends State<MultiSelectMenuBar> {
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    var audio = context.watch<AudioPlayerNotifier>();
+    final audio = context.read<AudioPlayerNotifier>();
     return TweenAnimationBuilder(
       tween: Tween<double>(begin: 0, end: 1),
       duration: Duration(milliseconds: 500),

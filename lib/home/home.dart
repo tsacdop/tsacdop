@@ -12,6 +12,7 @@ import 'package:line_icons/line_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:tuple/tuple.dart';
 
+import 'package:flutter_downloader/flutter_downloader.dart';
 import '../local_storage/key_value_storage.dart';
 import '../local_storage/sqflite_localpodcast.dart';
 import '../playlists/playlist_home.dart';
@@ -29,6 +30,7 @@ import '../widgets/custom_search_delegate.dart';
 import '../widgets/custom_widget.dart';
 import '../widgets/episodegrid.dart';
 import '../widgets/feature_discovery.dart';
+import '../widgets/image_cache_helper.dart';
 import '../widgets/muiliselect_bar.dart';
 import 'audioplayer.dart';
 import 'download_list.dart';
@@ -211,6 +213,9 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                               Tab(child: Text(s.download)),
                             ],
                           ),
+                          brightness: context.brightness,
+                          accentColor: context.accentColor,
+                          locale: Localizations.maybeLocaleOf(context),
                         ),
                         pinned: true,
                       ),
@@ -282,8 +287,16 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 }
 
 class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
-  _SliverAppBarDelegate(this._tabBar);
+  _SliverAppBarDelegate(
+    this._tabBar, {
+    required this.brightness,
+    required this.accentColor,
+    required this.locale,
+  });
   final TabBar _tabBar;
+  final Brightness brightness;
+  final Color accentColor;
+  final Locale? locale;
 
   @override
   double get minExtent => _tabBar.preferredSize.height;
@@ -321,7 +334,10 @@ class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(_SliverAppBarDelegate oldDelegate) {
-    return true;
+    return oldDelegate.brightness != brightness ||
+        oldDelegate.accentColor != accentColor ||
+        oldDelegate.locale != locale ||
+        oldDelegate._tabBar.controller != _tabBar.controller;
   }
 }
 
@@ -422,7 +438,11 @@ class __PlaylistButtonState extends State<_PlaylistButton> {
                                   children: <Widget>[
                                     CircleAvatar(
                                       radius: 20,
-                                      backgroundImage: data.item2!.avatarImage,
+                                      backgroundImage: resizedEpisodeAvatar(
+                                        data.item2!,
+                                        40,
+                                        context,
+                                      ),
                                     ),
                                     Container(
                                       height: 40.0,
@@ -553,6 +573,11 @@ class _RecentUpdateState extends State<_RecentUpdate>
   ///Toggle for multi-select.
   bool? _multiSelect;
 
+  late Future<void> _preferencesFuture;
+  late Future<List<EpisodeBrief>> _episodesFuture;
+  late Future<int> _updateCountFuture;
+  Tuple2<bool, bool>? _lastRefreshState;
+
   @override
   void initState() {
     super.initState();
@@ -561,6 +586,26 @@ class _RecentUpdateState extends State<_RecentUpdate>
     _group = [];
     _scroll = false;
     _multiSelect = false;
+    _preferencesFuture = _loadPreferences();
+    _episodesFuture = _getRssItem(_top, _group!, hideListened: _hideListened);
+    _updateCountFuture = _getUpdateCounts(_group!);
+  }
+
+  Future<void> _loadPreferences() async {
+    final results = await Future.wait<dynamic>([
+      KeyValueStorage(recentLayoutKey).getInt(defaultValue: 1),
+      KeyValueStorage(hideListenedKey).getBool(defaultValue: false),
+    ]);
+    final index = results[0] as int;
+    _layout ??= Layout.values[index];
+    _hideListened ??= results[1] as bool;
+  }
+
+  void _refreshEpisodes({bool refreshCounts = false}) {
+    _episodesFuture = _getRssItem(_top, _group!, hideListened: _hideListened);
+    if (refreshCounts) {
+      _updateCountFuture = _getUpdateCounts(_group!);
+    }
   }
 
   Future<void> _updateRssItem() async {
@@ -578,23 +623,20 @@ class _RecentUpdateState extends State<_RecentUpdate>
     List<String?> group, {
     bool? hideListened,
   }) async {
-    var storage = KeyValueStorage(recentLayoutKey);
-    var hideListenedStorage = KeyValueStorage(hideListenedKey);
-    var index = await storage.getInt(defaultValue: 1);
-    _layout ??= Layout.values[index];
-    _hideListened ??= await hideListenedStorage.getBool(defaultValue: false);
+    await _preferencesFuture;
+    final effectiveHideListened = hideListened ?? _hideListened ?? false;
 
     List<EpisodeBrief> episodes;
     if (group.isEmpty) {
       episodes = await _dbHelper.getRecentRssItem(
         top,
-        hideListened: _hideListened!,
+        hideListened: effectiveHideListened,
       );
     } else {
       episodes = await _dbHelper.getGroupRssItem(
         top,
         group,
-        hideListened: _hideListened,
+        hideListened: effectiveHideListened,
       );
     }
     return episodes;
@@ -613,22 +655,24 @@ class _RecentUpdateState extends State<_RecentUpdate>
 
   /// Load more episodes.
   Future<void> _loadMoreEpisode() async {
-    if (mounted) setState(() => _loadMore = true);
-    await Future.delayed(Duration(seconds: 3));
+    if (_loadMore || !mounted) return;
+    setState(() {
+      _loadMore = true;
+      _top = _top + 30;
+      _refreshEpisodes();
+    });
+    await _episodesFuture;
     if (mounted) {
-      setState(() {
-        _top = _top + 30;
-        _loadMore = false;
-      });
+      setState(() => _loadMore = false);
     }
   }
 
   /// Remove new mark.
   Future<void> _removeNewMark(List<String?> group) async {
     if (group.isEmpty) {
-      _dbHelper.removeAllNewMark();
+      await _dbHelper.removeAllNewMark();
     } else {
-      _dbHelper.removeGroupNewMark(group);
+      await _dbHelper.removeGroupNewMark(group);
     }
   }
 
@@ -679,6 +723,7 @@ class _RecentUpdateState extends State<_RecentUpdate>
             setState(() {
               _groupName = 'All';
               _group = [];
+              _refreshEpisodes(refreshCounts: true);
             });
           } else {
             for (var group in groupList.groups) {
@@ -686,6 +731,7 @@ class _RecentUpdateState extends State<_RecentUpdate>
                 setState(() {
                   _groupName = value;
                   _group = group.podcastList;
+                  _refreshEpisodes(refreshCounts: true);
                 });
               }
             }
@@ -699,7 +745,7 @@ class _RecentUpdateState extends State<_RecentUpdate>
     //  final audio = context.read<AudioPlayerNotifier>();
     final s = context.s;
     return FutureBuilder<int>(
-      future: _getUpdateCounts(_group!),
+      future: _updateCountFuture,
       initialData: 0,
       builder: (context, snapshot) {
         return snapshot.data != 0
@@ -720,9 +766,11 @@ class _RecentUpdateState extends State<_RecentUpdate>
                         ),
                       ),
                       onPressed: () async {
-                        _removeNewMark(_group!);
+                        await _removeNewMark(_group!);
                         if (mounted) {
-                          setState(() {});
+                          setState(() {
+                            _refreshEpisodes(refreshCounts: true);
+                          });
                         }
                       },
                     ),
@@ -764,8 +812,12 @@ class _RecentUpdateState extends State<_RecentUpdate>
       selector: (_, refreshWorkder, groupWorker) =>
           Tuple2(refreshWorkder.created, groupWorker.created),
       builder: (_, data, _) {
+        if (_lastRefreshState != null && _lastRefreshState != data) {
+          _refreshEpisodes(refreshCounts: true);
+        }
+        _lastRefreshState = data;
         return FutureBuilder<List<EpisodeBrief>>(
-          future: _getRssItem(_top, _group!, hideListened: _hideListened),
+          future: _episodesFuture,
           builder: (context, snapshot) {
             return (snapshot.hasData)
                 ? snapshot.data!.isEmpty
@@ -889,10 +941,11 @@ class _RecentUpdateState extends State<_RecentUpdate>
                                                   ),
                                                 ),
                                                 onPressed: () {
-                                                  setState(
-                                                    () => _hideListened =
-                                                        !_hideListened!,
-                                                  );
+                                                  setState(() {
+                                                    _hideListened =
+                                                        !(_hideListened ?? false);
+                                                    _refreshEpisodes();
+                                                  });
                                                 },
                                               ),
                                             ),
@@ -965,33 +1018,53 @@ class _MyFavorite extends StatefulWidget {
 
 class _MyFavoriteState extends State<_MyFavorite>
     with AutomaticKeepAliveClientMixin {
+  final _dbHelper = DBHelper();
+  late Future<void> _preferencesFuture;
+  late Future<List<EpisodeBrief>> _likedFuture;
+  bool? _lastEpisodeState;
+
+  Future<void> _loadPreferences() async {
+    final results = await Future.wait<dynamic>([
+      KeyValueStorage(favLayoutKey).getInt(defaultValue: 1),
+      KeyValueStorage(hideListenedKey).getBool(defaultValue: false),
+    ]);
+    final index = results[0] as int;
+    _layout ??= Layout.values[index];
+    _hideListened ??= results[1] as bool;
+  }
+
   Future<List<EpisodeBrief>> _getLikedRssItem(
     int top,
     int? sortBy, {
     bool? hideListened,
   }) async {
-    var storage = KeyValueStorage(favLayoutKey);
-    var index = await storage.getInt(defaultValue: 1);
-    var hideListenedStorage = KeyValueStorage(hideListenedKey);
-    _layout ??= Layout.values[index];
-    _hideListened ??= await hideListenedStorage.getBool(defaultValue: false);
-    var dbHelper = DBHelper();
-    var episodes = await dbHelper.getLikedRssItem(
+    await _preferencesFuture;
+    final effectiveHideListened = hideListened ?? _hideListened ?? false;
+    return _dbHelper.getLikedRssItem(
       top,
       sortBy,
-      hideListened: _hideListened!,
+      hideListened: effectiveHideListened,
     );
-    return episodes;
+  }
+
+  void _refreshLiked() {
+    _likedFuture = _getLikedRssItem(
+      _top,
+      _sortBy,
+      hideListened: _hideListened,
+    );
   }
 
   Future<void> _loadMoreEpisode() async {
-    if (mounted) setState(() => _loadMore = true);
-    await Future.delayed(Duration(seconds: 3));
+    if (_loadMore || !mounted) return;
+    setState(() {
+      _loadMore = true;
+      _top = _top + 30;
+      _refreshLiked();
+    });
+    await _likedFuture;
     if (mounted) {
-      setState(() {
-        _top = _top + 30;
-        _loadMore = false;
-      });
+      setState(() => _loadMore = false);
     }
   }
 
@@ -1013,6 +1086,12 @@ class _MyFavoriteState extends State<_MyFavorite>
     _loadMore = false;
     _sortBy = 0;
     _multiSelect = false;
+    _preferencesFuture = _loadPreferences();
+    _likedFuture = _getLikedRssItem(
+      _top,
+      _sortBy,
+      hideListened: _hideListened,
+    );
   }
 
   @override
@@ -1022,8 +1101,12 @@ class _MyFavoriteState extends State<_MyFavorite>
     return Selector<AudioPlayerNotifier, bool>(
       selector: (_, audio) => audio.episodeState,
       builder: (context, episodeState, child) {
+        if (_lastEpisodeState != null && _lastEpisodeState != episodeState) {
+          _refreshLiked();
+        }
+        _lastEpisodeState = episodeState;
         return FutureBuilder<List<EpisodeBrief>>(
-          future: _getLikedRssItem(_top, _sortBy, hideListened: _hideListened),
+          future: _likedFuture,
           builder: (context, snapshot) {
             return (snapshot.hasData)
                 ? snapshot.data!.isEmpty
@@ -1162,10 +1245,17 @@ class _MyFavoriteState extends State<_MyFavorite>
                                                 ),
                                               ],
                                               onSelected: (value) {
-                                                if (value == 0) {
-                                                  setState(() => _sortBy = 0);
-                                                } else if (value == 1) {
-                                                  setState(() => _sortBy = 1);
+                                                if (value == 0 && _sortBy != 0) {
+                                                  setState(() {
+                                                    _sortBy = 0;
+                                                    _refreshLiked();
+                                                  });
+                                                } else if (value == 1 &&
+                                                    _sortBy != 1) {
+                                                  setState(() {
+                                                    _sortBy = 1;
+                                                    _refreshLiked();
+                                                  });
                                                 }
                                               },
                                             ),
@@ -1183,10 +1273,11 @@ class _MyFavoriteState extends State<_MyFavorite>
                                                 ),
                                               ),
                                               onPressed: () {
-                                                setState(
-                                                  () => _hideListened =
-                                                      !_hideListened!,
-                                                );
+                                                setState(() {
+                                                  _hideListened =
+                                                      !(_hideListened ?? false);
+                                                  _refreshLiked();
+                                                });
                                               },
                                             ),
                                           ),
@@ -1266,13 +1357,18 @@ class _DownloadsTabState extends State<DownloadsTab>
   bool? _hideListened;
   late final DBHelper _dbHelper;
   late final Future<void> _preferences;
+  late Future<List<EpisodeBrief>> _episodesFuture;
+  String? _lastCompletedSignature;
 
   Future<void> _loadPreferences() async {
-    final layout = await KeyValueStorage(downloadLayoutKey)
-        .getInt(defaultValue: 1);
-    final sort = await KeyValueStorage(downloadSortKey).getInt();
-    final hideListened = await KeyValueStorage(hideListenedKey)
-        .getBool(defaultValue: false);
+    final results = await Future.wait<dynamic>([
+      KeyValueStorage(downloadLayoutKey).getInt(defaultValue: 1),
+      KeyValueStorage(downloadSortKey).getInt(),
+      KeyValueStorage(hideListenedKey).getBool(defaultValue: false),
+    ]);
+    final layout = results[0] as int;
+    final sort = results[1] as int;
+    final hideListened = results[2] as bool;
     _layout ??= layout >= 0 && layout < Layout.values.length
         ? Layout.values[layout]
         : Layout.two;
@@ -1290,7 +1386,10 @@ class _DownloadsTabState extends State<DownloadsTab>
   }
 
   void _setSort(DownloadSort sort) {
-    setState(() => _sortBy = sort);
+    setState(() {
+      _sortBy = sort;
+      _episodesFuture = _getDownloadedEpisodes();
+    });
     KeyValueStorage(downloadSortKey).saveInt(sort.index);
   }
 
@@ -1299,15 +1398,26 @@ class _DownloadsTabState extends State<DownloadsTab>
     super.initState();
     _dbHelper = widget.dbHelper ?? DBHelper();
     _preferences = _loadPreferences();
+    _episodesFuture = _getDownloadedEpisodes();
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final s = context.s;
-    return Consumer<DownloadState>(
-      builder: (_, data, _) => FutureBuilder<List<EpisodeBrief>>(
-        future: _getDownloadedEpisodes(),
+    return Selector<DownloadState, String>(
+      selector: (_, downloader) => downloader.episodeTasks
+          .where((task) => task.status == DownloadTaskStatus.complete)
+          .map((task) => task.episode?.enclosureUrl ?? '')
+          .join('|'),
+      builder: (_, completedSignature, _) {
+        if (_lastCompletedSignature != null &&
+            _lastCompletedSignature != completedSignature) {
+          _episodesFuture = _getDownloadedEpisodes();
+        }
+        _lastCompletedSignature = completedSignature;
+        return FutureBuilder<List<EpisodeBrief>>(
+          future: _episodesFuture,
         builder: (context, snapshot) {
           var episodes = snapshot.data ?? [];
           return ScrollConfiguration(
@@ -1372,9 +1482,10 @@ class _DownloadsTabState extends State<DownloadsTab>
                               ),
                             ),
                             onPressed: () {
-                              setState(
-                                () => _hideListened = !(_hideListened ?? false),
-                              );
+                              setState(() {
+                                _hideListened = !(_hideListened ?? false);
+                                _episodesFuture = _getDownloadedEpisodes();
+                              });
                             },
                           ),
                         ),
@@ -1423,8 +1534,9 @@ class _DownloadsTabState extends State<DownloadsTab>
               ],
             ),
           );
-        },
-      ),
+          },
+        );
+      },
     );
   }
 

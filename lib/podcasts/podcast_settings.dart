@@ -1,8 +1,8 @@
 import 'dart:developer' as developer;
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 import 'package:line_icons/line_icons.dart';
@@ -22,6 +22,13 @@ enum MarkStatus { start, complete, none }
 
 enum RefreshCoverStatus { start, complete, error, none }
 
+Uint8List? _resizeCoverToPng(Uint8List bytes) {
+  final image = img.decodeImage(bytes);
+  if (image == null) return null;
+  final thumbnail = img.copyResize(image, width: 300);
+  return Uint8List.fromList(img.encodePng(thumbnail));
+}
+
 class PodcastSetting extends StatefulWidget {
   const PodcastSetting({this.podcastLocal, super.key});
   final PodcastLocal? podcastLocal;
@@ -38,6 +45,10 @@ class _PodcastSettingState extends State<PodcastSetting> {
   late bool _markConfirm;
   late bool _removeConfirm;
   late bool _showStartTimePicker;
+  late Future<bool> _autoDownloadFuture;
+  late Future<bool> _neverUpdateFuture;
+  late Future<bool> _hideNewMarkFuture;
+  late Future<int?> _skipSecondStartFuture;
 
   @override
   void initState() {
@@ -46,19 +57,24 @@ class _PodcastSettingState extends State<PodcastSetting> {
     _markConfirm = false;
     _removeConfirm = false;
     _showStartTimePicker = false;
+    final id = widget.podcastLocal!.id;
+    _autoDownloadFuture = _getAutoDownload(id);
+    _neverUpdateFuture = _getNeverUpdate(id);
+    _hideNewMarkFuture = _getHideNewMark(id);
+    _skipSecondStartFuture = _getSkipSecondStart(id);
   }
 
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    final groupList = context.watch<GroupList>();
+    final groupList = context.read<GroupList>();
     final textStyle = context.textTheme.bodyMedium!;
     return Column(
       mainAxisAlignment: MainAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         FutureBuilder<bool>(
-          future: _getAutoDownload(widget.podcastLocal!.id),
+          future: _autoDownloadFuture,
           initialData: false,
           builder: (context, snapshot) {
             return ListTile(
@@ -92,7 +108,7 @@ class _PodcastSettingState extends State<PodcastSetting> {
           },
         ),
         FutureBuilder<bool>(
-          future: _getNeverUpdate(widget.podcastLocal!.id),
+          future: _neverUpdateFuture,
           initialData: false,
           builder: (context, snapshot) {
             return ListTile(
@@ -116,7 +132,7 @@ class _PodcastSettingState extends State<PodcastSetting> {
           },
         ),
         FutureBuilder<bool>(
-          future: _getHideNewMark(widget.podcastLocal!.id),
+          future: _hideNewMarkFuture,
           initialData: false,
           builder: (context, snapshot) {
             return ListTile(
@@ -140,7 +156,7 @@ class _PodcastSettingState extends State<PodcastSetting> {
           },
         ),
         FutureBuilder<int?>(
-          future: _getSkipSecondStart(widget.podcastLocal!.id),
+          future: _skipSecondStartFuture,
           initialData: 0,
           builder: (context, snapshot) => ListTile(
             onTap: () {
@@ -330,21 +346,34 @@ class _PodcastSettingState extends State<PodcastSetting> {
 
   Future<void> _setAutoDownload(bool boo) async {
     await _dbHelper.saveAutoDownload(widget.podcastLocal!.id, boo: boo);
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        _autoDownloadFuture = _getAutoDownload(widget.podcastLocal!.id);
+      });
+    }
   }
 
   Future<void> _setNeverUpdate(bool boo) async {
     await _dbHelper.saveNeverUpdate(widget.podcastLocal!.id, boo: boo);
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        _neverUpdateFuture = _getNeverUpdate(widget.podcastLocal!.id);
+      });
+    }
   }
 
   Future<void> _setHideNewMark(bool boo) async {
     await _dbHelper.saveHideNewMark(widget.podcastLocal!.id, boo: boo);
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        _hideNewMarkFuture = _getHideNewMark(widget.podcastLocal!.id);
+      });
+    }
   }
 
   Future<void> _saveSkipSecondsStart(int? seconds) async {
     await _dbHelper.saveSkipSecondsStart(widget.podcastLocal!.id, seconds);
+    _skipSecondStartFuture = _getSkipSecondStart(widget.podcastLocal!.id);
   }
 
   Future<bool> _getAutoDownload(String? id) async {
@@ -410,19 +439,25 @@ class _PodcastSettingState extends State<PodcastSetting> {
     }
     if (imageUrl != null && imageUrl.contains('http')) {
       try {
-        img.Image thumbnail;
         var imageResponse = await dio.get<List<int>>(
           imageUrl,
           options: Options(responseType: ResponseType.bytes),
         );
-        var image = img.decodeImage(Uint8List.fromList(imageResponse.data!))!;
-        thumbnail = img.copyResize(image, width: 300);
-        File(filePath).writeAsBytesSync(img.encodePng(thumbnail));
+        final pngBytes = await compute(
+          _resizeCoverToPng,
+          Uint8List.fromList(imageResponse.data!),
+        );
+        if (pngBytes == null) {
+          if (mounted) setState(() => _coverStatus = RefreshCoverStatus.error);
+          return;
+        }
+        final file = File(filePath);
+        await file.writeAsBytes(pngBytes);
+        await FileImage(file).evict();
         _dbHelper.updatePodcastImage(
           id: widget.podcastLocal!.id,
           filePath: filePath,
         );
-        print('saved image');
         if (mounted) {
           setState(() => _coverStatus = RefreshCoverStatus.complete);
         }
