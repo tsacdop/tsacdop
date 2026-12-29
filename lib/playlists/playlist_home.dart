@@ -221,32 +221,38 @@ class _PlaylistHomeState extends State<PlaylistHome> {
                                   if (data.item2)
                                     Selector<
                                       AudioPlayerNotifier,
-                                      Tuple4<bool, int?, String?, int>
+                                      Tuple2<bool, String?>
                                     >(
-                                      selector: (_, audio) => Tuple4(
+                                      selector: (_, audio) => Tuple2(
                                         audio.buffering,
-                                        audio.backgroundAudioPosition,
                                         audio.remoteErrorMessage,
-                                        audio.backgroundAudioDuration,
                                       ),
                                       builder: (_, info, _) {
-                                        return info.item3 != null
-                                            ? Text(
-                                                info.item3!,
-                                                style: TextStyle(
-                                                  color: Color(0xFFFF0000),
-                                                ),
-                                              )
-                                            : info.item1
-                                            ? Text(
-                                                s.buffering,
-                                                style: TextStyle(
-                                                  color: context.accentColor,
-                                                ),
-                                              )
-                                            : Text(
-                                                '${(info.item2! ~/ 1000).toTime} / ${(info.item4 ~/ 1000).toTime}',
-                                              );
+                                        if (info.item2 != null) {
+                                          return Text(
+                                            info.item2!,
+                                            style: TextStyle(
+                                              color: Color(0xFFFF0000),
+                                            ),
+                                          );
+                                        }
+                                        if (info.item1) {
+                                          return Text(
+                                            s.buffering,
+                                            style: TextStyle(
+                                              color: context.accentColor,
+                                            ),
+                                          );
+                                        }
+                                        return ValueListenableBuilder<
+                                          PlaybackProgress
+                                        >(
+                                          valueListenable:
+                                              audio.progressListenable,
+                                          builder: (_, progress, _) => Text(
+                                            '${(progress.position ~/ 1000).toTime} / ${(progress.duration ~/ 1000).toTime}',
+                                          ),
+                                        );
                                       },
                                     ),
                                   if (!data.item2)
@@ -279,43 +285,69 @@ class _PlaylistHomeState extends State<PlaylistHome> {
                                             ),
                                           ),
                                         ),
-                                        Selector<AudioPlayerNotifier, int>(
-                                          selector: (_, audio) {
-                                            if (!audio.playerRunning &&
-                                                audio.episode!.duration != 0) {
-                                              return (audio.lastPosition ~/
-                                                  (audio.episode!.duration! *
-                                                      10));
-                                            } else if (audio.playerRunning &&
-                                                audio.backgroundAudioDuration !=
-                                                    0) {
-                                              return ((audio
-                                                          .backgroundAudioPosition! *
-                                                      100) ~/
-                                                  audio
-                                                      .backgroundAudioDuration);
-                                            } else {
+                                        if (data.item2)
+                                          ValueListenableBuilder<
+                                            PlaybackProgress
+                                          >(
+                                            valueListenable:
+                                                audio.progressListenable,
+                                            builder: (_, progressValue, _) {
+                                              final progress =
+                                                  progressValue.duration != 0
+                                                  ? ((progressValue.position *
+                                                            100) ~/
+                                                        progressValue.duration)
+                                                  : 0;
+                                              return RepaintBoundary(
+                                                child: SizedBox(
+                                                  height: 80,
+                                                  width: 80,
+                                                  child: CustomPaint(
+                                                    painter:
+                                                        CircleProgressIndicator(
+                                                          progress,
+                                                          color: context
+                                                              .primaryColor
+                                                              .withValues(
+                                                                alpha: 0.9,
+                                                              ),
+                                                        ),
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                          )
+                                        else
+                                          Selector<AudioPlayerNotifier, int>(
+                                            selector: (_, audio) {
+                                              if (audio.episode!.duration !=
+                                                  0) {
+                                                return (audio.lastPosition ~/
+                                                    (audio.episode!.duration! *
+                                                        10));
+                                              }
                                               return 0;
-                                            }
-                                          },
-                                          builder: (_, progress, _) {
-                                            return SizedBox(
-                                              height: 80,
-                                              width: 80,
-                                              child: CustomPaint(
-                                                painter:
-                                                    CircleProgressIndicator(
-                                                      progress,
-                                                      color: context
-                                                          .primaryColor
-                                                          .withValues(
-                                                            alpha: 0.9,
-                                                          ),
-                                                    ),
-                                              ),
-                                            );
-                                          },
-                                        ),
+                                            },
+                                            builder: (_, progress, _) {
+                                              return RepaintBoundary(
+                                                child: SizedBox(
+                                                  height: 80,
+                                                  width: 80,
+                                                  child: CustomPaint(
+                                                    painter:
+                                                        CircleProgressIndicator(
+                                                          progress,
+                                                          color: context
+                                                              .primaryColor
+                                                              .withValues(
+                                                                alpha: 0.9,
+                                                              ),
+                                                        ),
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                          ),
                                       ],
                                     ),
                                   )

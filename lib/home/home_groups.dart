@@ -42,7 +42,9 @@ class _ScrollPodcastsState extends State<ScrollPodcasts>
     with SingleTickerProviderStateMixin {
   int _groupIndex = 0;
   final _dbHelper = DBHelper();
-  final Map<String, Future<int?>> _updateCountFutures = {};
+  Map<String, int> _updateCounts = const {};
+  Map<String, List<EpisodeBrief>> _topEpisodesByFeed = const {};
+  String _loadedBatchKey = '';
   tuple.Tuple2<bool, bool>? _lastSyncState;
   late AnimationController _controller;
   late Animation<double> _slideAnimation;
@@ -76,6 +78,34 @@ class _ScrollPodcastsState extends State<ScrollPodcasts>
     super.dispose();
   }
 
+  void _ensureGroupBatchLoaded(
+    List<PodcastLocal> podcasts,
+    tuple.Tuple2<bool, bool> syncState,
+  ) {
+    final feedIds = [
+      for (final p in podcasts)
+        if (p.id != null && p.id!.isNotEmpty) p.id!,
+    ];
+    final key = '${syncState.item1}|${syncState.item2}|${feedIds.join(',')}';
+    if (key == _loadedBatchKey) return;
+    _loadedBatchKey = key;
+    if (feedIds.isEmpty) {
+      _updateCounts = const {};
+      _topEpisodesByFeed = const {};
+      return;
+    }
+    Future.wait<dynamic>([
+      _dbHelper.getPodcastUpdateCountsBatch(feedIds),
+      _dbHelper.getRssItemsTopBatch(feedIds, limitPerFeed: 2),
+    ]).then((results) {
+      if (!mounted || _loadedBatchKey != key) return;
+      setState(() {
+        _updateCounts = results[0] as Map<String, int>;
+        _topEpisodesByFeed = results[1] as Map<String, List<EpisodeBrief>>;
+      });
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
@@ -93,11 +123,14 @@ class _ScrollPodcastsState extends State<ScrollPodcasts>
       builder: (_, data, _) {
         final syncState = tuple.Tuple2(data.item2, data.item3);
         if (_lastSyncState != null && _lastSyncState != syncState) {
-          _updateCountFutures.clear();
+          _loadedBatchKey = '';
         }
         _lastSyncState = syncState;
         final groups = data.item1;
         final import = data.item2;
+        if (groups.isNotEmpty && _groupIndex < groups.length) {
+          _ensureGroupBatchLoaded(groups[_groupIndex]!.podcasts, syncState);
+        }
         if (groups.isEmpty) {
           return SizedBox(height: (width - 20) / 3 + 140);
         }
@@ -468,7 +501,11 @@ class _ScrollPodcastsState extends State<ScrollPodcasts>
                               ),
                             );
                           },
-                          child: PodcastPreview(podcastLocal: podcastLocal),
+                          child: PodcastPreview(
+                            podcastLocal: podcastLocal,
+                            preloadedEpisodes:
+                                _topEpisodesByFeed[podcastLocal.id],
+                          ),
                         ),
                       ),
                     );
@@ -482,14 +519,6 @@ class _ScrollPodcastsState extends State<ScrollPodcasts>
     );
   }
 
-  Future<int?> _getPodcastUpdateCounts(String? id) {
-    final key = id ?? '';
-    return _updateCountFutures.putIfAbsent(
-      key,
-      () => _dbHelper.getPodcastUpdateCounts(id),
-    );
-  }
-
   Widget _circleContainer(BuildContext context) => Container(
     margin: EdgeInsets.symmetric(horizontal: 10),
     height: 50,
@@ -500,33 +529,35 @@ class _ScrollPodcastsState extends State<ScrollPodcasts>
     ),
   );
 
-  Widget _updateIndicator(PodcastLocal podcastLocal) => FutureBuilder<int?>(
-    future: _getPodcastUpdateCounts(podcastLocal.id),
-    initialData: 0,
-    builder: (context, snapshot) {
-      return snapshot.data! > 0
-          ? Align(
-              alignment: Alignment.bottomRight,
-              child: Container(
-                alignment: Alignment.center,
-                height: 10,
-                width: 10,
-                decoration: BoxDecoration(
-                  color: Colors.red,
-                  border: Border.all(color: context.primaryColor, width: 2),
-                  shape: BoxShape.circle,
-                ),
+  Widget _updateIndicator(PodcastLocal podcastLocal) {
+    final count = _updateCounts[podcastLocal.id] ?? 0;
+    return count > 0
+        ? Align(
+            alignment: Alignment.bottomRight,
+            child: Container(
+              alignment: Alignment.center,
+              height: 10,
+              width: 10,
+              decoration: BoxDecoration(
+                color: Colors.red,
+                border: Border.all(color: context.primaryColor, width: 2),
+                shape: BoxShape.circle,
               ),
-            )
-          : Center();
-    },
-  );
+            ),
+          )
+        : Center();
+  }
 }
 
 class PodcastPreview extends StatefulWidget {
   final PodcastLocal? podcastLocal;
+  final List<EpisodeBrief>? preloadedEpisodes;
 
-  const PodcastPreview({this.podcastLocal, super.key});
+  const PodcastPreview({
+    this.podcastLocal,
+    this.preloadedEpisodes,
+    super.key,
+  });
 
   @override
   _PodcastPreviewState createState() => _PodcastPreviewState();
@@ -534,19 +565,24 @@ class PodcastPreview extends StatefulWidget {
 
 class _PodcastPreviewState extends State<PodcastPreview> {
   final _dbHelper = DBHelper();
-  late Future<List<EpisodeBrief>> _getRssItem;
+  Future<List<EpisodeBrief>>? _getRssItem;
   tuple.Tuple2<bool, bool>? _lastSyncState;
 
   @override
   void initState() {
     super.initState();
-    _getRssItem = _getRssItemTop(widget.podcastLocal!);
+    if (widget.preloadedEpisodes == null) {
+      _getRssItem = _getRssItemTop(widget.podcastLocal!);
+    }
   }
 
   @override
   void didUpdateWidget(covariant PodcastPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.podcastLocal?.id != widget.podcastLocal?.id) {
+    if (widget.preloadedEpisodes != null) {
+      _getRssItem = null;
+    } else if (oldWidget.podcastLocal?.id != widget.podcastLocal?.id ||
+        _getRssItem == null) {
       _getRssItem = _getRssItemTop(widget.podcastLocal!);
     }
   }
@@ -557,27 +593,32 @@ class _PodcastPreviewState extends State<PodcastPreview> {
     return Column(
       children: <Widget>[
         Expanded(
-          child: Selector2<RefreshWorker, GroupList, tuple.Tuple2<bool, bool>>(
-            selector: (_, refreshWorker, groupWorker) =>
-                tuple.Tuple2(refreshWorker.created, groupWorker.created),
-            builder: (_, data, _) {
-              if (_lastSyncState != null && _lastSyncState != data) {
-                _getRssItem = _getRssItemTop(widget.podcastLocal!);
-              }
-              _lastSyncState = data;
-              return FutureBuilder<List<EpisodeBrief>>(
-                future: _getRssItem,
-                builder: (context, snapshot) {
-                  return (snapshot.hasData)
-                      ? ShowEpisode(
-                          episodes: snapshot.data,
-                          podcastLocal: widget.podcastLocal,
-                        )
-                      : Padding(padding: const EdgeInsets.all(5.0));
-                },
-              );
-            },
-          ),
+          child: widget.preloadedEpisodes != null
+              ? ShowEpisode(
+                  episodes: widget.preloadedEpisodes,
+                  podcastLocal: widget.podcastLocal,
+                )
+              : Selector2<RefreshWorker, GroupList, tuple.Tuple2<bool, bool>>(
+                  selector: (_, refreshWorker, groupWorker) =>
+                      tuple.Tuple2(refreshWorker.created, groupWorker.created),
+                  builder: (_, data, _) {
+                    if (_lastSyncState != null && _lastSyncState != data) {
+                      _getRssItem = _getRssItemTop(widget.podcastLocal!);
+                    }
+                    _lastSyncState = data;
+                    return FutureBuilder<List<EpisodeBrief>>(
+                      future: _getRssItem,
+                      builder: (context, snapshot) {
+                        return (snapshot.hasData)
+                            ? ShowEpisode(
+                                episodes: snapshot.data,
+                                podcastLocal: widget.podcastLocal,
+                              )
+                            : Padding(padding: const EdgeInsets.all(5.0));
+                      },
+                    );
+                  },
+                ),
         ),
         Container(
           height: 40,
@@ -630,22 +671,61 @@ class _ShowEpisodeState extends State<ShowEpisode> {
   final _dbHelper = DBHelper();
   List<int> _menuList = const [];
   bool _tapToOpen = false;
+  Map<String, _PreviewEpisodeMeta> _episodeStates = const {};
+  List<String> _loadedUrls = const [];
 
   @override
   void initState() {
     super.initState();
-    _loadPreferences();
+    _loadInitialData();
   }
 
-  Future<void> _loadPreferences() async {
+  @override
+  void didUpdateWidget(covariant ShowEpisode oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final urls = _extractUrls(widget.episodes);
+    if (!_sameUrls(_loadedUrls, urls)) {
+      _loadEpisodeStates(urls);
+    }
+  }
+
+  static List<String> _extractUrls(List<EpisodeBrief>? episodes) {
+    if (episodes == null || episodes.isEmpty) return const [];
+    final count = math.min(episodes.length, 2);
+    return [for (var i = 0; i < count; i++) episodes[i].enclosureUrl];
+  }
+
+  static bool _sameUrls(List<String> a, List<String> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  Future<void> _loadInitialData() async {
+    final urls = _extractUrls(widget.episodes);
+    _loadedUrls = urls;
     final results = await Future.wait<dynamic>([
       KeyValueStorage(episodePopupMenuKey).getMenu(),
       KeyValueStorage(tapToOpenPopupMenuKey).getInt(defaultValue: 0),
+      _dbHelper.getEpisodeStates(urls),
     ]);
     if (!mounted) return;
     setState(() {
       _menuList = results[0] as List<int>;
       _tapToOpen = (results[1] as int) == 1;
+      _episodeStates = results[2] as Map<String, _PreviewEpisodeMeta>;
+    });
+  }
+
+  Future<void> _loadEpisodeStates(List<String> urls) async {
+    _loadedUrls = urls;
+    final states = await _dbHelper.getEpisodeStates(urls);
+    if (!mounted || !_sameUrls(_loadedUrls, urls)) return;
+    setState(() {
+      _episodeStates = states;
     });
   }
 
@@ -697,6 +777,7 @@ class _ShowEpisodeState extends State<ShowEpisode> {
                   isPlaying: data.isPlaying,
                   inQueue: data.inQueue,
                   episodeState: data.episodeState,
+                  preloadedMeta: _episodeStates[episode.enclosureUrl],
                 ),
               );
             }, childCount: math.min(episodes.length, 2)),
@@ -722,6 +803,7 @@ class _ShowEpisodeCard extends StatefulWidget {
     required this.isPlaying,
     required this.inQueue,
     required this.episodeState,
+    required this.preloadedMeta,
   });
 
   final EpisodeBrief episode;
@@ -734,6 +816,7 @@ class _ShowEpisodeCard extends StatefulWidget {
   final bool isPlaying;
   final bool inQueue;
   final bool episodeState;
+  final _PreviewEpisodeMeta? preloadedMeta;
 
   @override
   State<_ShowEpisodeCard> createState() => _ShowEpisodeCardState();
@@ -746,35 +829,28 @@ class _ShowEpisodeCardState extends State<_ShowEpisodeCard> {
     downloaded: false,
   );
 
-  late Future<_PreviewEpisodeMeta> _metaFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _metaFuture = _loadMeta(widget.episode);
-  }
+  _PreviewEpisodeMeta? _overrideMeta;
 
   @override
   void didUpdateWidget(covariant _ShowEpisodeCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.episode.enclosureUrl != widget.episode.enclosureUrl ||
-        oldWidget.episodeState != widget.episodeState) {
-      _metaFuture = _loadMeta(widget.episode);
+    if (oldWidget.episode.enclosureUrl != widget.episode.enclosureUrl) {
+      _overrideMeta = null;
+    } else if (oldWidget.episodeState != widget.episodeState) {
+      _refreshSingleMeta(widget.episode);
+    } else if (oldWidget.preloadedMeta != widget.preloadedMeta &&
+        widget.preloadedMeta != null) {
+      _overrideMeta = null;
     }
   }
 
-  Future<_PreviewEpisodeMeta> _loadMeta(EpisodeBrief episode) async {
+  Future<void> _refreshSingleMeta(EpisodeBrief episode) async {
     final url = episode.enclosureUrl;
-    final results = await Future.wait<dynamic>([
-      widget.dbHelper.isListened(url),
-      widget.dbHelper.isLiked(url),
-      widget.dbHelper.isDownloaded(url),
-    ]);
-    return (
-      listened: results[0] as int,
-      liked: results[1] as bool,
-      downloaded: results[2] as bool,
-    );
+    final states = await widget.dbHelper.getEpisodeStates([url]);
+    if (!mounted || widget.episode.enclosureUrl != url) return;
+    setState(() {
+      _overrideMeta = states[url] ?? _initialMeta;
+    });
   }
 
   Future<void> _markListened(EpisodeBrief episode) async {
@@ -844,280 +920,274 @@ class _ShowEpisodeCardState extends State<_ShowEpisodeCard> {
     final episode = widget.episode;
     final menuList = widget.menuList;
 
-    return FutureBuilder<_PreviewEpisodeMeta>(
-      future: _metaFuture,
-      initialData: _initialMeta,
-      builder: (context, snapshot) {
-        final meta = snapshot.data ?? _initialMeta;
-        final isListened = meta.listened;
-        final isLiked = meta.liked;
-        final isDownloaded = meta.downloaded;
+    final meta = _overrideMeta ?? widget.preloadedMeta ?? _initialMeta;
+    final isListened = meta.listened;
+    final isLiked = meta.liked;
+    final isDownloaded = meta.downloaded;
 
-        return Align(
-          alignment: Alignment.center,
-          child: FocusedMenuHolder(
-            blurSize: 0.0,
-            menuItemExtent: 45,
-            menuBoxDecoration: BoxDecoration(
-              color: context.priamryContainer,
-              borderRadius: BorderRadius.all(Radius.circular(15.0)),
+    return Align(
+      alignment: Alignment.center,
+      child: FocusedMenuHolder(
+        blurSize: 0.0,
+        menuItemExtent: 45,
+        menuBoxDecoration: BoxDecoration(
+          color: context.priamryContainer,
+          borderRadius: BorderRadius.all(Radius.circular(15.0)),
+        ),
+        duration: Duration(milliseconds: 100),
+        tapMode: widget.tapToOpen ? TapMode.onTap : TapMode.onLongPress,
+        animateMenuItems: false,
+        blurBackgroundColor: context.brightness == Brightness.light
+            ? Colors.white38
+            : Colors.black38,
+        bottomOffsetHeight: 10,
+        menuOffset: 6,
+        menuItems: <FocusedMenuItem>[
+          FocusedMenuItem(
+            backgroundColor: context.priamryContainer,
+            title: Text(!widget.isPlaying ? s.play : s.playing),
+            trailingIcon: Icon(
+              LineIcons.playCircle,
+              color: context.accentColor,
             ),
-            duration: Duration(milliseconds: 100),
-            tapMode: widget.tapToOpen ? TapMode.onTap : TapMode.onLongPress,
-            animateMenuItems: false,
-            blurBackgroundColor: context.brightness == Brightness.light
-                ? Colors.white38
-                : Colors.black38,
-            bottomOffsetHeight: 10,
-            menuOffset: 6,
-            menuItems: <FocusedMenuItem>[
-              FocusedMenuItem(
-                backgroundColor: context.priamryContainer,
-                title: Text(!widget.isPlaying ? s.play : s.playing),
-                trailingIcon: Icon(
-                  LineIcons.playCircle,
-                  color: context.accentColor,
-                ),
-                onPressed: () {
-                  if (!widget.isPlaying) {
-                    audio.episodeLoad(episode);
-                  }
-                },
-              ),
-              if (menuList.contains(1))
-                FocusedMenuItem(
-                  backgroundColor: context.priamryContainer,
-                  title: widget.inQueue ? Text(s.remove) : Text(s.later),
-                  trailingIcon: Icon(LineIcons.clock, color: Colors.cyan),
-                  onPressed: () {
-                    if (!widget.inQueue) {
-                      audio.addToPlaylist(episode);
-                      Fluttertoast.showToast(
-                        msg: s.toastAddPlaylist,
-                        gravity: ToastGravity.BOTTOM,
-                      );
-                    } else {
-                      audio.delFromPlaylist(episode);
-                      Fluttertoast.showToast(
-                        msg: s.toastRemovePlaylist,
-                        gravity: ToastGravity.BOTTOM,
-                      );
-                    }
-                  },
-                ),
-              if (menuList.contains(2))
-                FocusedMenuItem(
-                  backgroundColor: context.priamryContainer,
-                  title: isLiked ? Text(s.unlike) : Text(s.like),
-                  trailingIcon: Icon(
-                    LineIcons.heart,
-                    color: Colors.red,
-                    size: 21,
-                  ),
-                  onPressed: () async {
-                    if (isLiked) {
-                      await _setUnliked(episode.enclosureUrl);
-                      audio.setEpisodeState = true;
-                      Fluttertoast.showToast(
-                        msg: s.unliked,
-                        gravity: ToastGravity.BOTTOM,
-                      );
-                    } else {
-                      await _saveLiked(episode.enclosureUrl);
-                      audio.setEpisodeState = true;
-                      Fluttertoast.showToast(
-                        msg: s.liked,
-                        gravity: ToastGravity.BOTTOM,
-                      );
-                    }
-                  },
-                ),
-              if (menuList.contains(3))
-                FocusedMenuItem(
-                  backgroundColor: context.priamryContainer,
-                  title: isListened > 0
-                      ? Text(
-                          s.listened,
-                          style: TextStyle(
-                            color: context.textColor.withValues(alpha: 0.5),
-                          ),
-                        )
-                      : Text(
-                          s.markListened,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                  trailingIcon: SizedBox(
-                    width: 23,
-                    height: 23,
-                    child: CustomPaint(
-                      painter: ListenedAllPainter(Colors.blue, stroke: 1.5),
-                    ),
-                  ),
-                  onPressed: () async {
-                    if (isListened < 1) {
-                      await _markListened(episode);
-                      audio.setEpisodeState = true;
-                      Fluttertoast.showToast(
-                        msg: s.markListened,
-                        gravity: ToastGravity.BOTTOM,
-                      );
-                    }
-                  },
-                ),
-              if (menuList.contains(4))
-                FocusedMenuItem(
-                  backgroundColor: context.priamryContainer,
-                  title: isDownloaded
-                      ? Text(
-                          s.downloaded,
-                          style: TextStyle(
-                            color: context.textColor.withValues(alpha: 0.5),
-                          ),
-                        )
-                      : Text(s.download),
-                  trailingIcon: Icon(LineIcons.download, color: Colors.green),
-                  onPressed: () {
-                    if (!isDownloaded) {
-                      _requestDownload(context, episode: episode);
-                    }
-                  },
-                ),
-              if (menuList.contains(5))
-                FocusedMenuItem(
-                  backgroundColor: context.priamryContainer,
-                  title: Text(s.playNext),
-                  trailingIcon: Icon(
-                    LineIcons.lightningBolt,
-                    color: Colors.amber,
-                  ),
-                  onPressed: () {
-                    audio.moveToTop(episode);
-                    Fluttertoast.showToast(
-                      msg: s.playNextDes,
-                      gravity: ToastGravity.BOTTOM,
-                    );
-                  },
-                ),
-            ],
-            onPressed: () => Navigator.push(
-              context,
-              ScaleRoute(
-                page: EpisodeDetail(
-                  episodeItem: episode,
-                  heroTag: 'scroll',
-                  //unique hero tag
-                ),
-              ),
+            onPressed: () {
+              if (!widget.isPlaying) {
+                audio.episodeLoad(episode);
+              }
+            },
+          ),
+          if (menuList.contains(1))
+            FocusedMenuItem(
+              backgroundColor: context.priamryContainer,
+              title: widget.inQueue ? Text(s.remove) : Text(s.later),
+              trailingIcon: Icon(LineIcons.clock, color: Colors.cyan),
+              onPressed: () {
+                if (!widget.inQueue) {
+                  audio.addToPlaylist(episode);
+                  Fluttertoast.showToast(
+                    msg: s.toastAddPlaylist,
+                    gravity: ToastGravity.BOTTOM,
+                  );
+                } else {
+                  audio.delFromPlaylist(episode);
+                  Fluttertoast.showToast(
+                    msg: s.toastRemovePlaylist,
+                    gravity: ToastGravity.BOTTOM,
+                  );
+                }
+              },
             ),
-            child: Container(
-              padding: EdgeInsets.all(10.0),
-              decoration: BoxDecoration(
-                color: widget.cardColor,
-                borderRadius: BorderRadius.circular(15.0),
+          if (menuList.contains(2))
+            FocusedMenuItem(
+              backgroundColor: context.priamryContainer,
+              title: isLiked ? Text(s.unlike) : Text(s.like),
+              trailingIcon: Icon(
+                LineIcons.heart,
+                color: Colors.red,
+                size: 21,
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  Expanded(
-                    flex: 2,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.start,
-                      children: <Widget>[
-                        Hero(
-                          tag: '${episode.enclosureUrl}scroll',
-                          child: SizedBox(
-                            height: width / 18,
-                            width: width / 18,
-                            child: CircleAvatar(
-                              backgroundImage: resizedPodcastAvatar(
-                                widget.podcastLocal,
-                                width / 18,
-                                context,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Spacer(),
-                        if (widget.isPlaying)
-                          Container(
-                            height: 20,
-                            width: 20,
-                            margin: EdgeInsets.symmetric(horizontal: 2),
-                            decoration: BoxDecoration(shape: BoxShape.circle),
-                            child: WaveLoader(color: context.accentColor),
-                          ),
-                        episode.isNew == 1
-                            ? Text(
-                                'New',
-                                style: TextStyle(
-                                  color: Colors.red,
-                                  fontStyle: FontStyle.italic,
-                                ),
-                              )
-                            : Center(),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    flex: 5,
-                    child: Container(
-                      padding: EdgeInsets.only(top: 2.0),
-                      alignment: Alignment.topLeft,
-                      child: Text(
-                        episode.title!,
-                        maxLines: 4,
-                        overflow: TextOverflow.fade,
+              onPressed: () async {
+                if (isLiked) {
+                  await _setUnliked(episode.enclosureUrl);
+                  audio.setEpisodeState = true;
+                  Fluttertoast.showToast(
+                    msg: s.unliked,
+                    gravity: ToastGravity.BOTTOM,
+                  );
+                } else {
+                  await _saveLiked(episode.enclosureUrl);
+                  audio.setEpisodeState = true;
+                  Fluttertoast.showToast(
+                    msg: s.liked,
+                    gravity: ToastGravity.BOTTOM,
+                  );
+                }
+              },
+            ),
+          if (menuList.contains(3))
+            FocusedMenuItem(
+              backgroundColor: context.priamryContainer,
+              title: isListened > 0
+                  ? Text(
+                      s.listened,
+                      style: TextStyle(
+                        color: context.textColor.withValues(alpha: 0.5),
                       ),
+                    )
+                  : Text(
+                      s.markListened,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  Expanded(
-                    flex: 1,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: <Widget>[
-                        Text(
-                          episode.pubDate!.toDate(context),
-                          overflow: TextOverflow.visible,
-                          style: TextStyle(
-                            height: 1,
-                            fontSize: width / 35,
-                            color: widget.accentColor,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                        Spacer(),
-                        if (episode.duration != 0)
-                          Align(
-                            alignment: Alignment.center,
-                            child: Text(
-                              episode.duration!.toTime,
-                              style: TextStyle(fontSize: width / 35),
-                            ),
-                          ),
-                        episode.duration == 0 ||
-                                episode.enclosureLength == null ||
-                                episode.enclosureLength == 0
-                            ? Center()
-                            : Text('|', style: TextStyle(fontSize: width / 35)),
-                        if (episode.enclosureLength != null &&
-                            episode.enclosureLength != 0)
-                          Container(
-                            alignment: Alignment.center,
-                            child: Text(
-                              '${episode.enclosureLength! ~/ 1000000}MB',
-                              style: TextStyle(fontSize: width / 35),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
+              trailingIcon: SizedBox(
+                width: 23,
+                height: 23,
+                child: CustomPaint(
+                  painter: ListenedAllPainter(Colors.blue, stroke: 1.5),
+                ),
               ),
+              onPressed: () async {
+                if (isListened < 1) {
+                  await _markListened(episode);
+                  audio.setEpisodeState = true;
+                  Fluttertoast.showToast(
+                    msg: s.markListened,
+                    gravity: ToastGravity.BOTTOM,
+                  );
+                }
+              },
+            ),
+          if (menuList.contains(4))
+            FocusedMenuItem(
+              backgroundColor: context.priamryContainer,
+              title: isDownloaded
+                  ? Text(
+                      s.downloaded,
+                      style: TextStyle(
+                        color: context.textColor.withValues(alpha: 0.5),
+                      ),
+                    )
+                  : Text(s.download),
+              trailingIcon: Icon(LineIcons.download, color: Colors.green),
+              onPressed: () {
+                if (!isDownloaded) {
+                  _requestDownload(context, episode: episode);
+                }
+              },
+            ),
+          if (menuList.contains(5))
+            FocusedMenuItem(
+              backgroundColor: context.priamryContainer,
+              title: Text(s.playNext),
+              trailingIcon: Icon(
+                LineIcons.lightningBolt,
+                color: Colors.amber,
+              ),
+              onPressed: () {
+                audio.moveToTop(episode);
+                Fluttertoast.showToast(
+                  msg: s.playNextDes,
+                  gravity: ToastGravity.BOTTOM,
+                );
+              },
+            ),
+        ],
+        onPressed: () => Navigator.push(
+          context,
+          ScaleRoute(
+            page: EpisodeDetail(
+              episodeItem: episode,
+              heroTag: 'scroll',
+              //unique hero tag
             ),
           ),
-        );
-      },
+        ),
+        child: Container(
+          padding: EdgeInsets.all(10.0),
+          decoration: BoxDecoration(
+            color: widget.cardColor,
+            borderRadius: BorderRadius.circular(15.0),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Expanded(
+                flex: 2,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.start,
+                  children: <Widget>[
+                    Hero(
+                      tag: '${episode.enclosureUrl}scroll',
+                      child: SizedBox(
+                        height: width / 18,
+                        width: width / 18,
+                        child: CircleAvatar(
+                          backgroundImage: resizedPodcastAvatar(
+                            widget.podcastLocal,
+                            width / 18,
+                            context,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Spacer(),
+                    if (widget.isPlaying)
+                      Container(
+                        height: 20,
+                        width: 20,
+                        margin: EdgeInsets.symmetric(horizontal: 2),
+                        decoration: BoxDecoration(shape: BoxShape.circle),
+                        child: WaveLoader(color: context.accentColor),
+                      ),
+                    episode.isNew == 1
+                        ? Text(
+                            'New',
+                            style: TextStyle(
+                              color: Colors.red,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          )
+                        : Center(),
+                  ],
+                ),
+              ),
+              Expanded(
+                flex: 5,
+                child: Container(
+                  padding: EdgeInsets.only(top: 2.0),
+                  alignment: Alignment.topLeft,
+                  child: Text(
+                    episode.title!,
+                    maxLines: 4,
+                    overflow: TextOverflow.fade,
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: 1,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    Text(
+                      episode.pubDate!.toDate(context),
+                      overflow: TextOverflow.visible,
+                      style: TextStyle(
+                        height: 1,
+                        fontSize: width / 35,
+                        color: widget.accentColor,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                    Spacer(),
+                    if (episode.duration != 0)
+                      Align(
+                        alignment: Alignment.center,
+                        child: Text(
+                          episode.duration!.toTime,
+                          style: TextStyle(fontSize: width / 35),
+                        ),
+                      ),
+                    episode.duration == 0 ||
+                            episode.enclosureLength == null ||
+                            episode.enclosureLength == 0
+                        ? Center()
+                        : Text('|', style: TextStyle(fontSize: width / 35)),
+                    if (episode.enclosureLength != null &&
+                        episode.enclosureLength != 0)
+                      Container(
+                        alignment: Alignment.center,
+                        child: Text(
+                          '${episode.enclosureLength! ~/ 1000000}MB',
+                          style: TextStyle(fontSize: width / 35),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

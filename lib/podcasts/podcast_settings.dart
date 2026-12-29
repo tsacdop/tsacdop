@@ -402,10 +402,10 @@ class _PodcastSettingState extends State<PodcastSetting> {
       reverse: true,
       hideListened: true,
     );
-    for (var episode in episodes) {
-      final history = PlayHistory(episode.title, episode.enclosureUrl, 0, 1);
-      await _dbHelper.saveHistory(history);
-    }
+    await _dbHelper.saveHistoriesBatch([
+      for (final episode in episodes)
+        PlayHistory(episode.title, episode.enclosureUrl, 0, 1),
+    ]);
     if (mounted) {
       setState(() {
         _markStatus = MarkStatus.complete;

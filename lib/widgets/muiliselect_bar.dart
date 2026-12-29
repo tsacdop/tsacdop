@@ -74,9 +74,10 @@ class _MultiSelectMenuBarState extends State<MultiSelectMenuBar> {
   }
 
   Future<void> _saveLiked() async {
-    for (var episode in widget.selectedList!) {
-      await _dbHelper.setLiked(episode.enclosureUrl);
-    }
+    await _dbHelper.setLikedBatch(
+      [for (final episode in widget.selectedList!) episode.enclosureUrl],
+      true,
+    );
     if (mounted) {
       setState(() => _liked = true);
       widget.onClose(false);
@@ -84,9 +85,10 @@ class _MultiSelectMenuBarState extends State<MultiSelectMenuBar> {
   }
 
   Future<void> _setUnliked() async {
-    for (var episode in widget.selectedList!) {
-      await _dbHelper.setUniked(episode.enclosureUrl);
-    }
+    await _dbHelper.setLikedBatch(
+      [for (final episode in widget.selectedList!) episode.enclosureUrl],
+      false,
+    );
     if (mounted) {
       setState(() => _liked = false);
       widget.onClose(false);
@@ -94,10 +96,10 @@ class _MultiSelectMenuBarState extends State<MultiSelectMenuBar> {
   }
 
   Future<void> _markListened() async {
-    for (var episode in widget.selectedList!) {
-      final history = PlayHistory(episode.title, episode.enclosureUrl, 0, 1);
-      await _dbHelper.saveHistory(history);
-    }
+    await _dbHelper.saveHistoriesBatch([
+      for (final episode in widget.selectedList!)
+        PlayHistory(episode.title, episode.enclosureUrl, 0, 1),
+    ]);
     if (mounted) {
       setState(() => _marked = true);
       widget.onClose(false);
@@ -105,9 +107,9 @@ class _MultiSelectMenuBarState extends State<MultiSelectMenuBar> {
   }
 
   Future<void> _markNotListened() async {
-    for (var episode in widget.selectedList!) {
-      await _dbHelper.markNotListened(episode.enclosureUrl);
-    }
+    await _dbHelper.markNotListenedBatch([
+      for (final episode in widget.selectedList!) episode.enclosureUrl,
+    ]);
     if (mounted) {
       setState(() => _marked = false);
       widget.onClose(false);
