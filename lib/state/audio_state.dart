@@ -55,6 +55,29 @@ enum SleepTimerMode { endOfEpisode, timer, undefined }
 
 enum PlayerHeight { short, mid, tall }
 
+class PlaybackProgress {
+  const PlaybackProgress({
+    required this.position,
+    required this.duration,
+    required this.sliderValue,
+  });
+
+  final int position;
+  final int duration;
+  final double sliderValue;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlaybackProgress &&
+          other.position == position &&
+          other.duration == duration &&
+          other.sliderValue == sliderValue;
+
+  @override
+  int get hashCode => Object.hash(position, duration, sliderValue);
+}
+
 class AudioPlayerNotifier extends ChangeNotifier {
   final DBHelper _dbHelper;
   final Future<AudioHandler> Function(AudioServiceConfig, int) _createHandler;
@@ -135,7 +158,8 @@ class AudioPlayerNotifier extends ChangeNotifier {
   bool _stopOnComplete = false;
 
   /// Sleep timer timer.
-  late Timer _stopTimer;
+  Timer? _stopTimer;
+  Timer? _countdownTimer;
 
   /// Sleep timer time left.
   int _timeLeft = 0;
@@ -200,24 +224,69 @@ class AudioPlayerNotifier extends ChangeNotifier {
   String? _savedEpisode;
   String? _savedPlaylist;
   int _savedPosition = 0;
+  int _lastNotifiedPositionSecond = -1;
+  double _lastNotifiedSliderValue = -1.0;
+  final ValueNotifier<PlaybackProgress> _progressNotifier =
+      ValueNotifier<PlaybackProgress>(
+        const PlaybackProgress(position: 0, duration: 0, sliderValue: 0),
+      );
+
+  ValueListenable<PlaybackProgress> get progressListenable => _progressNotifier;
+
+  void _syncProgressNotifier() {
+    if (_disposed) return;
+    final pos = _backgroundAudioPosition ?? 0;
+    final dur = _backgroundAudioDuration;
+    final slider = _seekSliderValue;
+    final current = _progressNotifier.value;
+    if (current.position == pos &&
+        current.duration == dur &&
+        current.sliderValue == slider) {
+      return;
+    }
+    _progressNotifier.value = PlaybackProgress(
+      position: pos,
+      duration: dur,
+      sliderValue: slider,
+    );
+  }
+
+  void _resetPositionNotificationThrottle() {
+    _lastNotifiedPositionSecond = _lastPosition ~/ 1000;
+    _lastNotifiedSliderValue = _seekSliderValue;
+  }
+
+  bool _positionNotificationNeeded() {
+    final posSecond = _lastPosition ~/ 1000;
+    if (posSecond != _lastNotifiedPositionSecond ||
+        (_seekSliderValue - _lastNotifiedSliderValue).abs() >= 0.001) {
+      _lastNotifiedPositionSecond = posSecond;
+      _lastNotifiedSliderValue = _seekSliderValue;
+      return true;
+    }
+    return false;
+  }
 
   @override
   void addListener(VoidCallback listener) {
     super.addListener(listener);
-    unawaited(
-      initialize().catchError((Object error) {
-        log('Audio initialization failed', error: error);
-      }),
-    );
+    if (_initialization == null) {
+      unawaited(
+        initialize().catchError((Object error) {
+          log('Audio initialization failed', error: error);
+        }),
+      );
+    }
   }
 
   Future<void> initialize() => _initialization ??= _initialize();
 
   Future<void> _initialize() async {
-    await _initAudioData();
-    final cacheMax = await cacheStorage.getInt(
-      defaultValue: (1024 * 1024 * 200).toInt(),
-    );
+    final results = await Future.wait<dynamic>([
+      _initAudioData(),
+      cacheStorage.getInt(defaultValue: (1024 * 1024 * 200).toInt()),
+    ]);
+    final cacheMax = results[1] as int;
     if (_disposed) return;
     _audioHandler = await _createHandler(_config, cacheMax);
     if (!_disposed) notifyListeners();
@@ -227,9 +296,12 @@ class AudioPlayerNotifier extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _session++;
+    _countdownTimer?.cancel();
+    _stopTimer?.cancel();
     _mediaitemSubscription?.cancel();
     _playbackStateSubscription?.cancel();
     _customEventSubscription?.cancel();
+    _progressNotifier.dispose();
     super.dispose();
   }
 
@@ -299,16 +371,22 @@ class AudioPlayerNotifier extends ChangeNotifier {
   }
 
   Future<void> _initAudioData() async {
-    var index = await _playerHeightStorage.getInt(defaultValue: 0);
-    _playerHeight = PlayerHeight.values[index];
-    _currentSpeed = await _speedStorage.getDouble(defaultValue: 1.0);
-    _skipSilence = await _skipSilenceStorage.getBool(defaultValue: false);
-    _boostVolume = await _boostVolumeStorage.getBool(defaultValue: false);
-    _volumeGain = await _volumeGainStorage.getInt(defaultValue: 3000);
-    _fastForwardSeconds = await _fastForwardSecondsStorage.getInt(
-      defaultValue: 30,
-    );
-    _rewindSeconds = await _rewindSecondsStorage.getInt(defaultValue: 30);
+    final results = await Future.wait<dynamic>([
+      _playerHeightStorage.getInt(defaultValue: 0),
+      _speedStorage.getDouble(defaultValue: 1.0),
+      _skipSilenceStorage.getBool(defaultValue: false),
+      _boostVolumeStorage.getBool(defaultValue: false),
+      _volumeGainStorage.getInt(defaultValue: 3000),
+      _fastForwardSecondsStorage.getInt(defaultValue: 30),
+      _rewindSecondsStorage.getInt(defaultValue: 30),
+    ]);
+    _playerHeight = PlayerHeight.values[results[0] as int];
+    _currentSpeed = results[1] as double?;
+    _skipSilence = results[2] as bool;
+    _boostVolume = results[3] as bool;
+    _volumeGain = results[4] as int;
+    _fastForwardSeconds = results[5] as int;
+    _rewindSeconds = results[6] as int;
   }
 
   Future _savePlayerHeight() async {
@@ -328,7 +406,13 @@ class AudioPlayerNotifier extends ChangeNotifier {
   Future<void> initPlaylist() => _playlistInitialization ??= _restorePlaylist();
 
   Future<void> _restorePlaylist() async {
-    final entities = await _playlistsStorgae.getPlaylists();
+    final initial = await Future.wait<dynamic>([
+      _playlistsStorgae.getPlaylists(),
+      _getAutoPlay(),
+      _playerStateStorage.getPlayerState(),
+    ]);
+    final entities = initial[0] as List<PlaylistEntity>?;
+    final state = initial[2] as List<String>;
     _playlists = [
       for (final entity in entities ?? <PlaylistEntity>[])
         Playlist.fromEntity(entity, dbHelper: _dbHelper),
@@ -336,16 +420,20 @@ class AudioPlayerNotifier extends ChangeNotifier {
     if (_playlists.isEmpty) {
       _playlists.add(Playlist('Queue', dbHelper: _dbHelper));
     }
-    await _playlists.first.getPlaylist();
-    await _getAutoPlay();
-    final state = await _playerStateStorage.getPlayerState();
     final playlistId = state.isNotEmpty ? state[0] : '';
     final episodeUrl = state.length > 1 ? state[1] : '';
     _playlist = _playlists.firstWhere(
       (playlist) => playlist.id == playlistId,
       orElse: () => _playlists.first,
     );
-    if (_playlist != _playlists.first) await _playlist!.getPlaylist();
+    if (_playlist != _playlists.first) {
+      await Future.wait([
+        _playlists.first.getPlaylist(),
+        _playlist!.getPlaylist(),
+      ]);
+    } else {
+      await _playlists.first.getPlaylist();
+    }
     _episode = _playlist!.episodes.isNotEmpty
         ? _playlist!.episodes.first
         : null;
@@ -363,7 +451,10 @@ class AudioPlayerNotifier extends ChangeNotifier {
       }
     }
     if (!_disposed) notifyListeners();
-    await KeyValueStorage(lastWorkKey).saveInt(0);
+    final lastWorkStorage = KeyValueStorage(lastWorkKey);
+    if (await lastWorkStorage.getInt() != 0) {
+      await lastWorkStorage.saveInt(0);
+    }
   }
 
   Future<void> playFromLastPosition() async {
@@ -404,6 +495,8 @@ class AudioPlayerNotifier extends ChangeNotifier {
           ? (_lastPosition / _backgroundAudioDuration).clamp(0.0, 1.0)
           : 0;
       _playerRunning = true;
+      _resetPositionNotificationThrottle();
+      _syncProgressNotifier();
       notifyListeners();
       await _startAudioService(
         playlist,
@@ -434,6 +527,11 @@ class AudioPlayerNotifier extends ChangeNotifier {
     final episode = _episode!.enclosureUrl;
     final playlist = _playlist!.id;
     final position = _lastPosition;
+    if (episode == _savedEpisode &&
+        playlist == _savedPlaylist &&
+        position == _savedPosition) {
+      return _stateWrites;
+    }
     if (!force &&
         episode == _savedEpisode &&
         playlist == _savedPlaylist &&
@@ -482,6 +580,8 @@ class AudioPlayerNotifier extends ChangeNotifier {
         _episode = playlist.episodes.first;
         _audioState = AudioProcessingState.loading;
         _playerRunning = true;
+        _resetPositionNotificationThrottle();
+        _syncProgressNotifier();
         notifyListeners();
         _startAudioService(_playlist!, position: 0, index: 0);
       }
@@ -551,6 +651,8 @@ class AudioPlayerNotifier extends ChangeNotifier {
       _episode = episodeNew;
       _playerRunning = true;
       _playlist = _queue;
+      _resetPositionNotificationThrottle();
+      _syncProgressNotifier();
       notifyListeners();
       _startAudioService(_queue, position: startPosition);
     }
@@ -572,28 +674,29 @@ class AudioPlayerNotifier extends ChangeNotifier {
     if (_disposed) return;
     final session = ++_session;
     _loadingPlayback = true;
-    await _mediaitemSubscription?.cancel();
-    await _playbackStateSubscription?.cancel();
-    await _customEventSubscription?.cancel();
+    await Future.wait([
+      if (_mediaitemSubscription != null) _mediaitemSubscription!.cancel(),
+      if (_playbackStateSubscription != null)
+        _playbackStateSubscription!.cancel(),
+      if (_customEventSubscription != null) _customEventSubscription!.cancel(),
+    ]);
     _stopOnComplete = false;
     _sleepTimerMode = SleepTimerMode.undefined;
     _switchValue = 0;
 
-    /// Get fastword and rewind seconds.
-    _fastForwardSeconds = await _fastForwardSecondsStorage.getInt(
-      defaultValue: 30,
-    );
-    _rewindSeconds = await _rewindSecondsStorage.getInt(defaultValue: 10);
-
-    /// Get if auto mark listened after skip
-    _markListened = await _markListenedAfterSkipStorage.getBool(
-      defaultValue: false,
-    );
+    /// Load playback settings in parallel.
+    final prefs = await Future.wait<dynamic>([
+      _fastForwardSecondsStorage.getInt(defaultValue: 30),
+      _rewindSecondsStorage.getInt(defaultValue: 10),
+      _markListenedAfterSkipStorage.getBool(defaultValue: false),
+      _getAutoPlay(),
+      _getAutoSleepTimer(),
+    ]);
+    _fastForwardSeconds = prefs[0] as int;
+    _rewindSeconds = prefs[1] as int;
+    _markListened = prefs[2] as bool;
 
     /// Start audio service.
-
-    //Check autoplay setting, if true only add one episode, else add playlist.
-    await _getAutoPlay();
     await _audioHandler.customAction('setIsQueue', {
       'isQueue': playlist.isQueue,
     });
@@ -605,25 +708,24 @@ class AudioPlayerNotifier extends ChangeNotifier {
       'position': position,
     });
     //Check auto sleep timer setting
-    await _getAutoSleepTimer();
     if (_autoSleepTimer!) {
-      final startTime = await (_autoSleepTimerStartStorage.getInt(
-        defaultValue: 1380,
-      ));
-      final endTime = await (_autoSleepTimerEndStorage.getInt(
-        defaultValue: 360,
-      ));
+      final schedule = await Future.wait<int>([
+        _autoSleepTimerStartStorage.getInt(defaultValue: 1380),
+        _autoSleepTimerEndStorage.getInt(defaultValue: 360),
+      ]);
+      final startTime = schedule[0];
+      final endTime = schedule[1];
       final currentTime = DateTime.now().hour * 60 + DateTime.now().minute;
       if ((startTime > endTime &&
               (currentTime > startTime || currentTime < endTime)) ||
           ((startTime < endTime) &&
               (currentTime > startTime && currentTime < endTime))) {
-        final mode = await (_autoSleepTimerModeStorage.getInt());
-        _sleepTimerMode = SleepTimerMode.values[mode];
-        final defaultTimer = await _defaultSleepTimerStorage.getInt(
-          defaultValue: 30,
-        );
-        sleepTimer(defaultTimer);
+        final timerPrefs = await Future.wait<int>([
+          _autoSleepTimerModeStorage.getInt(),
+          _defaultSleepTimerStorage.getInt(defaultValue: 30),
+        ]);
+        _sleepTimerMode = SleepTimerMode.values[timerPrefs[0]];
+        sleepTimer(timerPrefs[1]);
       }
     }
 
@@ -651,26 +753,40 @@ class AudioPlayerNotifier extends ChangeNotifier {
         .where((event) => event != null)
         .listen((item) async {
           if (_disposed || session != _session) return;
-          var episode = await _dbHelper.getRssItemWithMediaId(item!.id);
-          episode ??= _playFromSearchList.firstWhere(
-            (e) => e!.mediaId == item.id,
-            orElse: () => null,
-          );
+          EpisodeBrief? episode;
+          if (_episode != null && _episode!.mediaId == item!.id) {
+            episode = _episode;
+          } else {
+            episode = await _dbHelper.getRssItemWithMediaId(item!.id);
+            episode ??= _playFromSearchList.firstWhere(
+              (e) => e!.mediaId == item.id,
+              orElse: () => null,
+            );
+          }
           if (_disposed || session != _session) return;
           if (episode != null) {
-            if (!_loadingPlayback &&
-                _episode?.enclosureUrl != episode.enclosureUrl) {
+            final episodeChanged =
+                _episode?.enclosureUrl != episode.enclosureUrl;
+            if (!_loadingPlayback && episodeChanged) {
               _lastPosition = 0;
               _backgroundAudioPosition = 0;
             }
             _episode = episode;
+            final prevDuration = _backgroundAudioDuration;
             final mediaDuration = item.duration?.inMilliseconds ?? 0;
             _backgroundAudioDuration = mediaDuration > 0
                 ? mediaDuration
                 : (episode.duration ?? 0) * 1000;
+            final prevHasResume = _hasResumeState;
             _hasResumeState = _audioState != AudioProcessingState.completed;
+            _syncProgressNotifier();
             unawaited(_savePlaybackState());
-            notifyListeners();
+            if (episodeChanged ||
+                prevDuration != _backgroundAudioDuration ||
+                prevHasResume != _hasResumeState) {
+              _resetPositionNotificationThrottle();
+              notifyListeners();
+            }
           } else {
             _audioHandler.skipToNext();
           }
@@ -680,6 +796,12 @@ class AudioPlayerNotifier extends ChangeNotifier {
       event,
     ) async {
       if (_disposed || session != _session) return;
+      final prevState = _audioState;
+      final prevPlaying = _playing;
+      final prevSpeed = _currentSpeed;
+      final prevError = _remoteErrorMessage;
+      final prevSwitch = _switchValue;
+      final prevHasResume = _hasResumeState;
       final wasPlaying = _playing;
       _audioState = event.processingState;
       _playing = event.playing;
@@ -688,10 +810,14 @@ class AudioPlayerNotifier extends ChangeNotifier {
       if (!_loadingPlayback && _playerRunning) {
         _lastPosition = _currentPosition < 0 ? 0 : _currentPosition;
         _backgroundAudioPosition = _lastPosition;
+        if (_backgroundAudioDuration != 0) {
+          _seekSliderValue = _lastPosition / _backgroundAudioDuration;
+        }
         if (event.processingState == AudioProcessingState.completed) {
           _hasResumeState = false;
           _savedEpisode = null;
           _savedPlaylist = null;
+          _savedPosition = 0;
           await _writePlaybackState('', '', 0);
         } else {
           _hasResumeState = true;
@@ -725,16 +851,30 @@ class AudioPlayerNotifier extends ChangeNotifier {
         _remoteErrorMessage = null;
       }
       if (_disposed || session != _session) return;
-      notifyListeners();
+      _syncProgressNotifier();
+      final stateChanged =
+          prevState != _audioState ||
+          prevPlaying != _playing ||
+          prevSpeed != _currentSpeed ||
+          prevError != _remoteErrorMessage ||
+          prevSwitch != _switchValue ||
+          prevHasResume != _hasResumeState;
+      if (stateChanged) {
+        _resetPositionNotificationThrottle();
+        notifyListeners();
+      } else if (!_loadingPlayback &&
+          _playerRunning &&
+          _positionNotificationNeeded()) {
+        notifyListeners();
+      }
     });
 
-    _customEventSubscription = _audioHandler.customEvent.distinct().listen((
-      event,
-    ) async {
+    _customEventSubscription = _audioHandler.customEvent.listen((event) async {
       if (_disposed || session != _session) return;
       if (event is Map && event['playerStopping'] == true) {
         _lastPosition = (event['position'] as Duration).inMilliseconds;
         _backgroundAudioPosition = _lastPosition;
+        _syncProgressNotifier();
         unawaited(_savePlaybackState(force: true));
         _loadingPlayback = true;
       }
@@ -750,6 +890,8 @@ class AudioPlayerNotifier extends ChangeNotifier {
           updatePlaylist(_queue, updateEpisodes: false);
         }
         _lastPosition = 0;
+        _resetPositionNotificationThrottle();
+        _syncProgressNotifier();
         notifyListeners();
         // await _positionStorage.saveInt(_lastPostion);
         await _savePlaybackState(force: true);
@@ -789,32 +931,38 @@ class AudioPlayerNotifier extends ChangeNotifier {
           _episode = null;
           _backgroundAudioDuration = 0;
           _backgroundAudioPosition = 0;
+          _seekSliderValue = 0;
         }
         if (_disposed || session != _session) return;
+        _resetPositionNotificationThrottle();
+        _syncProgressNotifier();
         notifyListeners();
       }
       if (event is Map &&
           event['position'] != null &&
           !_loadingPlayback &&
           _playerRunning) {
-        _backgroundAudioPosition = event['position'].inMilliseconds;
-        _lastPosition = _backgroundAudioPosition! < 0
-            ? 0
-            : _backgroundAudioPosition!;
+        final posMs = (event['position'] as Duration).inMilliseconds;
+        _backgroundAudioPosition = posMs;
+        _lastPosition = posMs < 0 ? 0 : posMs;
         unawaited(_savePlaybackState());
-        if (_backgroundAudioDuration != 0 && _backgroundAudioPosition != null) {
-          _seekSliderValue =
-              _backgroundAudioPosition! / _backgroundAudioDuration;
+        if (_backgroundAudioDuration != 0) {
+          _seekSliderValue = posMs / _backgroundAudioDuration;
         } else {
           _seekSliderValue = 0;
         }
-        notifyListeners();
+        _syncProgressNotifier();
+        if (_positionNotificationNeeded()) {
+          notifyListeners();
+        }
       }
     });
     _lastPosition = position;
     _backgroundAudioPosition = position;
     _hasResumeState = true;
     _loadingPlayback = false;
+    _resetPositionNotificationThrottle();
+    _syncProgressNotifier();
     await _savePlaybackState(force: true);
     await _audioHandler.play();
   }
@@ -862,8 +1010,35 @@ class AudioPlayerNotifier extends ChangeNotifier {
       newEpisodes = await _dbHelper.getGroupNewRssItem(group);
     }
     if (newEpisodes.isNotEmpty && newEpisodes.length < 100) {
-      for (var episode in newEpisodes) {
-        await addToPlaylist(episode);
+      final existingUrls = _queue.episodeList.toSet();
+      final candidates = <EpisodeBrief>[];
+      for (final episode in newEpisodes) {
+        if (existingUrls.add(episode.enclosureUrl)) {
+          candidates.add(episode);
+        }
+      }
+      if (candidates.isNotEmpty) {
+        final hydrated = await Future.wait([
+          for (final episode in candidates)
+            _dbHelper.getRssItemWithUrl(episode.enclosureUrl),
+        ]);
+        final toAdd = <EpisodeBrief>[
+          for (final episode in hydrated) ?episode,
+        ];
+        if (toAdd.isNotEmpty) {
+          final isQueueActive = _playlist?.isQueue == true;
+          if (isQueueActive && _queue.isEmpty) {
+            _episode = toAdd.first;
+          }
+          for (final episodeNew in toAdd) {
+            if (playerRunning && isQueueActive) {
+              await _audioHandler.addQueueItem(episodeNew.toMediaItem());
+            }
+            _queue.episodes.add(episodeNew);
+            _queue.episodeList.add(episodeNew.enclosureUrl);
+          }
+          await updatePlaylist(_queue, updateEpisodes: false);
+        }
       }
     }
     if (group.isEmpty) {
@@ -966,9 +1141,14 @@ class AudioPlayerNotifier extends ChangeNotifier {
     Playlist playlist, {
     required List<EpisodeBrief> episodes,
   }) {
+    final existingUrls = playlist.episodeList.toSet();
+    final syncHandler = playerRunning && playlist == _playlist;
     for (var e in episodes) {
-      playlist.addToPlayList(e);
-      if (playerRunning && playlist == _playlist) {
+      if (existingUrls.add(e.enclosureUrl)) {
+        playlist.episodes.add(e);
+        playlist.episodeList.add(e.enclosureUrl);
+      }
+      if (syncHandler) {
         _audioHandler.addQueueItem(e.toMediaItem());
       }
     }
@@ -979,9 +1159,20 @@ class AudioPlayerNotifier extends ChangeNotifier {
     Playlist playlist, {
     required List<EpisodeBrief> episodes,
   }) {
-    for (var e in episodes) {
-      playlist.delFromPlaylist(e);
-      if (playerRunning && playlist == _playlist) {
+    if (episodes.isEmpty) {
+      updatePlaylist(playlist, updateEpisodes: false);
+      return;
+    }
+    final urlsToRemove = {for (final e in episodes) e.enclosureUrl};
+    playlist.episodes.removeWhere(
+      (episode) => episode != null && urlsToRemove.contains(episode.enclosureUrl),
+    );
+    playlist.episodeList.removeWhere(urlsToRemove.contains);
+    if (playlist.isLocal == true) {
+      _dbHelper.deleteLocalEpisodes(urlsToRemove.toList());
+    }
+    if (playerRunning && playlist == _playlist) {
+      for (var e in episodes) {
         _audioHandler.removeQueueItem(e.toMediaItem());
       }
     }
@@ -1007,9 +1198,25 @@ class AudioPlayerNotifier extends ChangeNotifier {
 
   void clearPlaylist(Playlist playlist) {
     if (_playerRunning && _playlist!.isQueue && playlist.isQueue) {
-      for (var e in playlist.episodes) {
-        if (e != _episode) {
-          delFromPlaylist(e!);
+      final toRemove = <EpisodeBrief>[
+        for (final e in playlist.episodes)
+          if (e != null && e != _episode) e,
+      ];
+      if (toRemove.isNotEmpty) {
+        final urlsToRemove = {for (final e in toRemove) e.enclosureUrl};
+        final removedFirst =
+            _queue.episodeList.isNotEmpty &&
+            urlsToRemove.contains(_queue.episodeList.first);
+        _queue.episodes.removeWhere(
+          (e) => e != null && urlsToRemove.contains(e.enclosureUrl),
+        );
+        _queue.episodeList.removeWhere(urlsToRemove.contains);
+        for (final e in toRemove) {
+          unawaited(_audioHandler.removeQueueItem(e.toMediaItem()));
+        }
+        if (removedFirst) {
+          _lastPosition = 0;
+          unawaited(_positionStorage.saveInt(0));
         }
       }
     } else {
@@ -1101,8 +1308,11 @@ class AudioPlayerNotifier extends ChangeNotifier {
   Future<void> sliderSeek(double val) async {
     if (_audioState != AudioProcessingState.loading) {
       _seekSliderValue = val;
-      notifyListeners();
       _currentPosition = (val * _backgroundAudioDuration).toInt();
+      _backgroundAudioPosition = _currentPosition;
+      _resetPositionNotificationThrottle();
+      _syncProgressNotifier();
+      notifyListeners();
       await _audioHandler.seek(Duration(milliseconds: _currentPosition));
     }
   }
@@ -1146,14 +1356,23 @@ class AudioPlayerNotifier extends ChangeNotifier {
 
   //Set sleep timer
   void sleepTimer(int? mins) {
+    _countdownTimer?.cancel();
+    _countdownTimer = null;
+    _stopTimer?.cancel();
+    _stopTimer = null;
     if (_sleepTimerMode == SleepTimerMode.timer) {
       _startSleepTimer = true;
       _switchValue = 1;
-      notifyListeners();
       _timeLeft = mins! * 60;
-      Timer.periodic(Duration(seconds: 1), (timer) {
-        if (_timeLeft == 0) {
+      notifyListeners();
+      _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (_disposed) {
           timer.cancel();
+          return;
+        }
+        if (_timeLeft <= 0) {
+          timer.cancel();
+          _countdownTimer = null;
           notifyListeners();
         } else {
           _timeLeft = _timeLeft - 1;
@@ -1161,6 +1380,10 @@ class AudioPlayerNotifier extends ChangeNotifier {
         }
       });
       _stopTimer = Timer(Duration(minutes: mins), () {
+        if (_disposed) return;
+        _countdownTimer?.cancel();
+        _countdownTimer = null;
+        _stopTimer = null;
         _stopOnComplete = false;
         _startSleepTimer = false;
         _switchValue = 0;
@@ -1185,8 +1408,11 @@ class AudioPlayerNotifier extends ChangeNotifier {
 
   //Cancel sleep timer
   void cancelTimer() {
+    _countdownTimer?.cancel();
+    _countdownTimer = null;
+    _stopTimer?.cancel();
+    _stopTimer = null;
     if (_sleepTimerMode == SleepTimerMode.timer) {
-      _stopTimer.cancel();
       _timeLeft = 0;
       _startSleepTimer = false;
       _switchValue = 0;
@@ -1202,6 +1428,57 @@ class AudioPlayerNotifier extends ChangeNotifier {
 
 class CustomAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler {
+  static const List<int> _androidCompactActionIndices = [0, 1, 2];
+  static const Set<MediaAction> _systemActions = {
+    MediaAction.seek,
+    MediaAction.seekForward,
+    MediaAction.seekBackward,
+  };
+  static const Map<ProcessingState, AudioProcessingState> _processingStateMap =
+      {
+        ProcessingState.idle: AudioProcessingState.idle,
+        ProcessingState.loading: AudioProcessingState.loading,
+        ProcessingState.buffering: AudioProcessingState.buffering,
+        ProcessingState.ready: AudioProcessingState.ready,
+        ProcessingState.completed: AudioProcessingState.completed,
+      };
+  static final List<MediaControl> _controls0Playing = [
+    pauseControl,
+    forwardControl,
+    skipToNextControl,
+    stopControl,
+  ];
+  static final List<MediaControl> _controls0Paused = [
+    playControl,
+    forwardControl,
+    skipToNextControl,
+    stopControl,
+  ];
+  static final List<MediaControl> _controls1Playing = [
+    pauseControl,
+    rewindControl,
+    skipToNextControl,
+    stopControl,
+  ];
+  static final List<MediaControl> _controls1Paused = [
+    playControl,
+    rewindControl,
+    skipToNextControl,
+    stopControl,
+  ];
+  static final List<MediaControl> _controls2Playing = [
+    rewindControl,
+    pauseControl,
+    forwardControl,
+    stopControl,
+  ];
+  static final List<MediaControl> _controls2Paused = [
+    rewindControl,
+    playControl,
+    forwardControl,
+    stopControl,
+  ];
+
   final cacheStorage = KeyValueStorage(cacheMaxKey);
   final layoutStorage = KeyValueStorage(notificationLayoutKey);
   final _equalizer = AndroidEqualizer();
@@ -1213,9 +1490,11 @@ class CustomAudioHandler extends BaseAudioHandler
     ),
   );
   late final Future<void> _audioSessionReady;
+  Future<int>? _layoutIndexFuture;
   bool _interrupted = false;
   int? _layoutIndex;
   int? _previousIndex;
+  Duration? _lastEmittedPosition;
   bool _stopAtEnd = false;
   bool? _isQueue = false;
   bool _autoSkip = true;
@@ -1259,23 +1538,13 @@ class CustomAudioHandler extends BaseAudioHandler
       _autoSkip = true;
     });
     _player.playbackEventStream.listen((event) async {
-      _layoutIndex ??= await layoutStorage.getInt();
+      _layoutIndex ??= await (_layoutIndexFuture ??= layoutStorage.getInt());
       playbackState.add(
         playbackState.value.copyWith(
           controls: _getControls(_layoutIndex),
-          androidCompactActionIndices: [0, 1, 2],
-          systemActions: {
-            MediaAction.seek,
-            MediaAction.seekForward,
-            MediaAction.seekBackward,
-          },
-          processingState: {
-            ProcessingState.idle: AudioProcessingState.idle,
-            ProcessingState.loading: AudioProcessingState.loading,
-            ProcessingState.buffering: AudioProcessingState.buffering,
-            ProcessingState.ready: AudioProcessingState.ready,
-            ProcessingState.completed: AudioProcessingState.completed,
-          }[_player.processingState]!,
+          androidCompactActionIndices: _androidCompactActionIndices,
+          systemActions: _systemActions,
+          processingState: _processingStateMap[_player.processingState]!,
           playing: _player.playing,
           updatePosition: _player.position,
           queueIndex: _player.currentIndex ?? 0,
@@ -1286,16 +1555,15 @@ class CustomAudioHandler extends BaseAudioHandler
     });
 
     _player.positionStream.listen((event) {
+      if (_lastEmittedPosition == event) return;
+      _lastEmittedPosition = event;
       customEvent.add({'position': event});
-    });
-
-    _player.sequenceStream.listen((event) {
-      log(event.toString());
     });
 
     _player.durationStream.listen((duration) {
       final currentItem = mediaItem.value;
       if (currentItem == null || duration == null) return;
+      if (currentItem.duration == duration) return;
       mediaItem.add(currentItem.copyWith(duration: duration));
     });
   }
@@ -1443,6 +1711,7 @@ class CustomAudioHandler extends BaseAudioHandler
   Future<void> stop() async {
     _stopAtEnd = false;
     _interrupted = false;
+    _lastEmittedPosition = null;
     customEvent.add({'playerStopping': true, 'position': _player.position});
     await _player.stop();
     // await _player.dispose();
@@ -1473,6 +1742,7 @@ class CustomAudioHandler extends BaseAudioHandler
       case 'preparePlayback':
         _previousIndex = null;
         _autoSkip = false;
+        _lastEmittedPosition = null;
         final items = List<MediaItem>.from(argument!['queue']);
         queue.add(items);
         final duration = await _player.setAudioSources(
@@ -1544,36 +1814,16 @@ class CustomAudioHandler extends BaseAudioHandler
   }
 
   List<MediaControl> _getControls(int? index) {
+    final isPlaying = playing;
     switch (index) {
       case 0:
-        return [
-          playing ? pauseControl : playControl,
-          forwardControl,
-          skipToNextControl,
-          stopControl,
-        ];
+        return isPlaying ? _controls0Playing : _controls0Paused;
       case 1:
-        return [
-          playing ? pauseControl : playControl,
-          rewindControl,
-          skipToNextControl,
-          stopControl,
-        ];
+        return isPlaying ? _controls1Playing : _controls1Paused;
       case 2:
-        return [
-          rewindControl,
-          playing ? pauseControl : playControl,
-          forwardControl,
-          stopControl,
-        ];
-
+        return isPlaying ? _controls2Playing : _controls2Paused;
       default:
-        return [
-          playing ? pauseControl : playControl,
-          forwardControl,
-          skipToNextControl,
-          stopControl,
-        ];
+        return isPlaying ? _controls0Playing : _controls0Paused;
     }
   }
 
