@@ -44,6 +44,7 @@ class _EpisodeDetailState extends State<EpisodeDetail> {
   late bool _showTitle;
   late bool _showMenu;
   String? path;
+  late Future<PlayHistory> _positionFuture;
 
   Future<PlayHistory> _getPosition(EpisodeBrief episode) async {
     final dbHelper = DBHelper();
@@ -79,10 +80,21 @@ class _EpisodeDetailState extends State<EpisodeDetail> {
     _showTitle = false;
     _controller = ScrollController();
     _controller.addListener(_scrollListener);
+    _positionFuture = _getPosition(widget.episodeItem!);
+  }
+
+  @override
+  void didUpdateWidget(covariant EpisodeDetail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.episodeItem?.enclosureUrl !=
+        widget.episodeItem?.enclosureUrl) {
+      _positionFuture = _getPosition(widget.episodeItem!);
+    }
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_scrollListener);
     _controller.dispose();
     super.dispose();
   }
@@ -90,7 +102,7 @@ class _EpisodeDetailState extends State<EpisodeDetail> {
   @override
   Widget build(BuildContext context) {
     final s = context.s;
-    final audio = context.watch<AudioPlayerNotifier>();
+    final audio = context.read<AudioPlayerNotifier>();
     final headerColor = widget.episodeItem!.cardColor(context);
     final statusBarIconBrightness =
         ThemeData.estimateBrightnessForColor(headerColor) == Brightness.dark
@@ -254,7 +266,7 @@ class _EpisodeDetailState extends State<EpisodeDetail> {
                                     ),
                                   ),
                                 FutureBuilder<PlayHistory>(
-                                  future: _getPosition(widget.episodeItem!),
+                                  future: _positionFuture,
                                   builder: (context, snapshot) {
                                     if (snapshot.hasError) {
                                       developer.log(snapshot.error as String);

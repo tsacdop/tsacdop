@@ -27,6 +27,7 @@ import '../type/search_api/searchpodcast.dart';
 import '../util/extension_helper.dart';
 import '../widgets/custom_search_delegate.dart';
 import '../widgets/custom_widget.dart';
+import '../widgets/image_cache_helper.dart';
 import 'pocast_discovery.dart';
 
 class MyHomePageDelegate extends SearchDelegate<int?> {
@@ -258,6 +259,7 @@ class _RssResultState extends State<RssResult> {
                 CachedNetworkImage(
                   height: 120.0,
                   width: 120.0,
+                  memCacheWidth: cacheDimension(context, 120),
                   cacheManager: CustomCacheManager(),
                   fit: BoxFit.fitWidth,
                   alignment: Alignment.center,
@@ -479,7 +481,7 @@ class __ListenNotesSearchState extends State<_ListenNotesSearch> {
   int? _offset;
   bool _loading = false;
   bool _loadError = false;
-  Future? _searchFuture;
+  late Future<List<OnlinePodcast>> _searchFuture;
 
   @override
   void initState() {
@@ -534,8 +536,8 @@ class __ListenNotesSearchState extends State<_ListenNotesSearch> {
   Widget build(BuildContext context) {
     return PodcastSlideup(
       searchEngine: SearchEngine.listenNotes,
-      child: FutureBuilder<List>(
-        future: _searchFuture!.then((value) => value as List<dynamic>),
+      child: FutureBuilder<List<OnlinePodcast>>(
+        future: _searchFuture,
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
             return Container(
@@ -657,8 +659,8 @@ class __PodcastIndexSearchState extends State<_PodcastIndexSearch> {
   late int _limit;
   late bool _loading;
   late bool _loadError;
-  late Future _searchFuture;
-  List _podcastList = [];
+  late Future<List<OnlinePodcast?>> _searchFuture;
+  List<OnlinePodcast?> _podcastList = [];
   final _searchEngine = PodcastsIndexSearch();
 
   Future<void> _saveHistory(String query) async {
@@ -703,15 +705,15 @@ class __PodcastIndexSearchState extends State<_PodcastIndexSearch> {
       for (var podcast in list) podcast.toOnlinePodcast,
     ];
     _loading = false;
-    return _podcastList as FutureOr<List<OnlinePodcast?>>;
+    return _podcastList;
   }
 
   @override
   Widget build(BuildContext context) {
     return PodcastSlideup(
       searchEngine: SearchEngine.podcastIndex,
-      child: FutureBuilder<List>(
-        future: _searchFuture.then((value) => value as List<dynamic>),
+      child: FutureBuilder<List<OnlinePodcast?>>(
+        future: _searchFuture,
         builder: (context, snapshot) {
           if (!snapshot.hasData && widget.query != null) {
             return Container(
@@ -820,7 +822,7 @@ class SearchResult extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var searchState = context.watch<SearchState>();
+    var searchState = context.read<SearchState>();
     return Column(
       mainAxisAlignment: MainAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -835,6 +837,7 @@ class SearchResult extends StatelessWidget {
             child: CachedNetworkImage(
               height: 50.0,
               width: 50.0,
+              memCacheWidth: cacheDimension(context, 50),
               fit: BoxFit.fitWidth,
               alignment: Alignment.center,
               imageUrl: onlinePodcast!.image!,
@@ -1233,6 +1236,7 @@ class _SearchResultDetailState extends State<SearchResultDetail>
                           CachedNetworkImage(
                             height: 120.0,
                             width: 120,
+                            memCacheWidth: cacheDimension(context, 120),
                             fit: BoxFit.fitWidth,
                             alignment: Alignment.center,
                             imageUrl: imageUrl,
@@ -1355,8 +1359,6 @@ class SubscribeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final subscribeWorker = context.watch<GroupList>();
-    final searchState = context.watch<SearchState>();
     final s = context.s;
     void subscribePodcast(OnlinePodcast podcast) {
       var item = SubscribeItem(
@@ -1365,13 +1367,13 @@ class SubscribeButton extends StatelessWidget {
         imgUrl: podcast.image,
         group: 'Home',
       );
-      subscribeWorker.setSubscribeItem(item);
-      searchState.addPodcast(podcast);
+      context.read<GroupList>().setSubscribeItem(item);
+      context.read<SearchState>().addPodcast(podcast);
     }
 
-    return Consumer<SearchState>(
-      builder: (_, searchState, _) {
-        final subscribed = searchState.isSubscribed(onlinePodcast);
+    return Selector<SearchState, bool>(
+      selector: (_, searchState) => searchState.isSubscribed(onlinePodcast),
+      builder: (context, subscribed, _) {
         return !subscribed
             ? ButtonTheme(
                 height: 32,
@@ -1396,7 +1398,7 @@ class SubscribeButton extends StatelessWidget {
                       gravity: ToastGravity.BOTTOM,
                     );
                     subscribePodcast(onlinePodcast!);
-                    searchState.addPodcast(onlinePodcast);
+                    context.read<SearchState>().addPodcast(onlinePodcast);
                   },
                 ),
               )
@@ -1473,6 +1475,7 @@ class PodcastAvatar extends StatelessWidget {
         child: CachedNetworkImage(
           height: 50.0,
           width: 50.0,
+          memCacheWidth: cacheDimension(context, 50),
           fit: BoxFit.fitWidth,
           alignment: Alignment.center,
           imageUrl: podcast.image!,

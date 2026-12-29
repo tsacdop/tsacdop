@@ -12,6 +12,7 @@ import '../util/extension_helper.dart';
 import '../util/pageroute.dart';
 import '../widgets/custom_widget.dart';
 import '../widgets/general_dialog.dart';
+import '../widgets/image_cache_helper.dart';
 import 'podcast_detail.dart';
 import 'podcast_manage.dart';
 import 'podcast_settings.dart';
@@ -24,10 +25,17 @@ class PodcastList extends StatefulWidget {
 }
 
 class _PodcastListState extends State<PodcastList> {
+  final _dbHelper = DBHelper();
+  late Future<List<PodcastLocal>> _podcastsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _podcastsFuture = _getPodcastLocal();
+  }
+
   Future<List<PodcastLocal>> _getPodcastLocal() async {
-    var dbHelper = DBHelper();
-    var podcastList = await dbHelper.getPodcastLocalAll();
-    return podcastList;
+    return _dbHelper.getPodcastLocalAll();
   }
 
   @override
@@ -63,9 +71,10 @@ class _PodcastListState extends State<PodcastList> {
           child: Container(
             color: context.primaryColor,
             child: FutureBuilder<List<PodcastLocal>>(
-              future: _getPodcastLocal(),
+              future: _podcastsFuture,
               builder: (context, snapshot) {
                 if (snapshot.hasData) {
+                  final cachePx = cacheDimension(context, width / 4);
                   return CustomScrollView(
                     slivers: <Widget>[
                       SliverPadding(
@@ -99,7 +108,11 @@ class _PodcastListState extends State<PodcastList> {
                                     podcastLocal: snapshot.data![index],
                                   ),
                                 ).then((value) {
-                                  if (mounted) setState(() {});
+                                  if (mounted) {
+                                    setState(() {
+                                      _podcastsFuture = _getPodcastLocal();
+                                    });
+                                  }
                                 });
                               },
                               child: Align(
@@ -119,6 +132,7 @@ class _PodcastListState extends State<PodcastList> {
                                           File(
                                             "${snapshot.data![index].imagePath}",
                                           ),
+                                          cacheWidth: cachePx,
                                         ),
                                       ),
                                     ),

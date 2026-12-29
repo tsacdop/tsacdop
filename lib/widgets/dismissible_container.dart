@@ -6,6 +6,7 @@ import '../state/audio_state.dart';
 import '../type/episodebrief.dart';
 import '../util/extension_helper.dart';
 import 'custom_widget.dart';
+import 'image_cache_helper.dart';
 
 class DismissibleContainer extends StatefulWidget {
   final EpisodeBrief? episode;
@@ -178,7 +179,7 @@ class EpisodeCard extends StatelessWidget {
                   SizedBox(width: canReorder && !havePadding ? 0 : 24),
                   CircleAvatar(
                     backgroundColor: c.withValues(alpha: 0.5),
-                    backgroundImage: episode.avatarImage,
+                    backgroundImage: resizedEpisodeAvatar(episode, 40, context),
                   ),
                 ],
               ),

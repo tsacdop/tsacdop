@@ -9,6 +9,7 @@ import '../type/podcastlocal.dart';
 import '../util/extension_helper.dart';
 import '../widgets/duraiton_picker.dart';
 import '../widgets/general_dialog.dart';
+import '../widgets/image_cache_helper.dart';
 import 'podcast_settings.dart';
 
 class PodcastGroupList extends StatefulWidget {
@@ -38,14 +39,16 @@ class _PodcastGroupListState extends State<PodcastGroupList> {
         ? Container(color: context.primaryColor)
         : Container(
             color: context.primaryColor,
-            child: ReorderableListView(
+            child: ReorderableListView.builder(
               onReorderItem: (oldIndex, newIndex) {
                 setState(() {
                   _group!.reorderGroup(oldIndex, newIndex);
                 });
                 context.read<GroupList>().addToOrderChanged(_group);
               },
-              children: _group!.podcasts.map<Widget>((podcastLocal) {
+              itemCount: _group!.podcasts.length,
+              itemBuilder: (context, index) {
+                final podcastLocal = _group!.podcasts[index];
                 return Container(
                   decoration: BoxDecoration(
                     color: Theme.of(context).primaryColor,
@@ -56,7 +59,7 @@ class _PodcastGroupListState extends State<PodcastGroupList> {
                     group: _group,
                   ),
                 );
-              }).toList(),
+              },
             ),
           );
   }
@@ -94,19 +97,33 @@ class __PodcastCardState extends State<_PodcastCard>
     );
     _animation = Tween<double>(begin: 0.0, end: 1.0).animate(_controller)
       ..addListener(() {
-        setState(() {
-          _value = _animation.value;
-        });
+        if (mounted) {
+          setState(() {
+            _value = _animation.value;
+          });
+        }
       });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.podcastLocal!.backgroudColor(context);
     final s = context.s;
-    final groupList = context.watch<GroupList>();
-    _belongGroups = groupList.getPodcastGroup(widget.podcastLocal!.id);
-    return Column(
+    final groupList = context.read<GroupList>();
+    return Selector<GroupList, String>(
+      selector: (_, gl) => gl
+          .getPodcastGroup(widget.podcastLocal!.id)
+          .map((g) => g?.name ?? '')
+          .join('|'),
+      builder: (context, _, _) {
+        _belongGroups = groupList.getPodcastGroup(widget.podcastLocal!.id);
+        return Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Material(
@@ -124,7 +141,11 @@ class __PodcastCardState extends State<_PodcastCard>
                   SizedBox(width: 5),
                   CircleAvatar(
                     radius: 25,
-                    backgroundImage: widget.podcastLocal!.avatarImage,
+                    backgroundImage: resizedPodcastAvatar(
+                      widget.podcastLocal!,
+                      50,
+                      context,
+                    ),
                   ),
                   SizedBox(width: 10),
                   Expanded(
@@ -429,6 +450,8 @@ class __PodcastCardState extends State<_PodcastCard>
               ),
         Divider(height: 1),
       ],
+    );
+      },
     );
   }
 
