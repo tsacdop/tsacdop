@@ -13,27 +13,6 @@ class CustomCacheManager extends CacheManager with ImageCacheManager {
   }
 
   @override
-  Future<FileInfo> downloadFile(
-    String url, {
-    String? key,
-    Map<String, String>? authHeaders,
-    bool force = false,
-  }) async {
-    FileInfo file;
-    try {
-      file = await super.downloadFile(
-        url,
-        key: key,
-        authHeaders: authHeaders,
-        force: force,
-      );
-    } catch (e) {
-      rethrow;
-    }
-    return file;
-  }
-
-  @override
   Stream<FileResponse> getImageFile(
     String url, {
     String? key,
@@ -43,7 +22,7 @@ class CustomCacheManager extends CacheManager with ImageCacheManager {
     int? maxWidth,
   }) async* {
     try {
-      super.getImageFile(
+      yield* super.getImageFile(
         url,
         key: key,
         headers: headers,
@@ -51,7 +30,7 @@ class CustomCacheManager extends CacheManager with ImageCacheManager {
         maxHeight: maxHeight,
         maxWidth: maxWidth,
       );
-    } catch (e) {}
+    } catch (_) {}
   }
 
   CustomCacheManager._() : super(Config(key));

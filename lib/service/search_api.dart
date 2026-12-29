@@ -1,6 +1,6 @@
 import 'dart:convert';
+import 'dart:isolate';
 
-import 'package:convert/convert.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
@@ -20,13 +20,39 @@ const podcastIndexApi = {
 
 enum SearchEngine { podcastIndex, listenNotes }
 
+final Dio _sharedSearchDio = Dio(
+  BaseOptions(
+    connectTimeout: const Duration(seconds: 30),
+    receiveTimeout: const Duration(seconds: 90),
+    headers: const {'Accept': 'application/json'},
+  ),
+);
+
+const int _isolateJsonThresholdBytes = 32 * 1024;
+
+Future<Map<String, dynamic>> _decodeJsonMap(dynamic data) async {
+  if (data is Map<String, dynamic>) return data;
+  if (data is Map) return Map<String, dynamic>.from(data);
+  final raw = data is String ? data : data.toString();
+  if (raw.length > _isolateJsonThresholdBytes) {
+    return Isolate.run(() => jsonDecode(raw) as Map<String, dynamic>);
+  }
+  return jsonDecode(raw) as Map<String, dynamic>;
+}
+
+class _TtlCacheEntry<T> {
+  final T value;
+  final DateTime expiresAt;
+  const _TtlCacheEntry(this.value, this.expiresAt);
+}
+
 class ListenNotesSearch {
-  final _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 90),
-    ),
-  );
+  static const Duration _bestCacheTtl = Duration(seconds: 60);
+  static const int _maxBestCacheEntries = 32;
+  static final Map<String, _TtlCacheEntry<SearchTopPodcast<dynamic>>>
+  _bestCache = {};
+
+  final _dio = _sharedSearchDio;
   final _baseUrl = "https://listen-api.listennotes.com/api/v2/";
   final _apiKey = environment['apiKey'];
   bool get _validApi => _apiKey != '';
@@ -36,20 +62,17 @@ class ListenNotesSearch {
     int? nextOffset,
   }) async {
     if (!_validApi) return null;
-    var url =
+    final url =
         "${_baseUrl}search?q="
-        "${Uri.encodeComponent(searchText!)}${"&sort_by_date=0&type=podcast&offset=$nextOffset"}";
-    var response = await _dio.get(
+        "${Uri.encodeComponent(searchText!)}&sort_by_date=0&type=podcast&offset=$nextOffset";
+    final response = await _dio.get<dynamic>(
       url,
       options: Options(
         headers: {'X-ListenAPI-Key': "$_apiKey", 'Accept': "application/json"},
       ),
     );
-    Map searchResultMap = jsonDecode(response.toString());
-    var searchResult = SearchPodcast.fromJson(
-      searchResultMap as Map<String, dynamic>,
-    );
-    return searchResult;
+    final searchResultMap = await _decodeJsonMap(response.data);
+    return SearchPodcast.fromJson(searchResultMap);
   }
 
   Future<SearchEpisodes<dynamic>?> fetchEpisode({
@@ -57,18 +80,15 @@ class ListenNotesSearch {
     int? nextEpisodeDate,
   }) async {
     if (!_validApi) return null;
-    var url = "${_baseUrl}podcasts/$id?next_episode_pub_date=$nextEpisodeDate";
-    var response = await _dio.get(
+    final url = "${_baseUrl}podcasts/$id?next_episode_pub_date=$nextEpisodeDate";
+    final response = await _dio.get<dynamic>(
       url,
       options: Options(
         headers: {'X-ListenAPI-Key': "$_apiKey", 'Accept': "application/json"},
       ),
     );
-    Map searchResultMap = jsonDecode(response.toString());
-    var searchResult = SearchEpisodes.fromJson(
-      searchResultMap as Map<String, dynamic>,
-    );
-    return searchResult;
+    final searchResultMap = await _decodeJsonMap(response.data);
+    return SearchEpisodes.fromJson(searchResultMap);
   }
 
   Future<SearchTopPodcast<dynamic>?> fetchBestPodcast({
@@ -77,18 +97,25 @@ class ListenNotesSearch {
     String region = 'us',
   }) async {
     if (!_validApi) return null;
-    var url =
+    final url =
         "${_baseUrl}best_podcasts?genre_id=$genre&page=$page&region=$region";
-    var response = await Dio().get(
+    final now = DateTime.now();
+    final cached = _bestCache[url];
+    if (cached != null && now.isBefore(cached.expiresAt)) {
+      return cached.value;
+    }
+    final response = await _dio.get<dynamic>(
       url,
       options: Options(
         headers: {'X-ListenAPI-Key': "$_apiKey", 'Accept': "application/json"},
       ),
     );
-    Map searchResultMap = jsonDecode(response.toString());
-    var searchResult = SearchTopPodcast.fromJson(
-      searchResultMap as Map<String, dynamic>,
-    );
+    final searchResultMap = await _decodeJsonMap(response.data);
+    final searchResult = SearchTopPodcast.fromJson(searchResultMap);
+    if (_bestCache.length >= _maxBestCacheEntries) {
+      _bestCache.remove(_bestCache.keys.first);
+    }
+    _bestCache[url] = _TtlCacheEntry(searchResult, now.add(_bestCacheTtl));
     return searchResult;
   }
 }
@@ -101,51 +128,36 @@ class ItunesSearch {
     final url =
         "https://itunes.apple.com/search?term="
         "${Uri.encodeComponent(searchText)}&media=podcast&entity=podcast&limit=$limit";
-    final response = await Dio().get(
+    final response = await _sharedSearchDio.get<dynamic>(
       url,
-      options: Options(headers: {'Accept': "application/json"}),
+      options: Options(headers: const {'Accept': "application/json"}),
     );
-    print(response.toString());
-    Map searchResultMap = jsonDecode(response.toString());
-    final searchResult = ItunesSearchResult.fromJson(
-      searchResultMap as Map<String, dynamic>,
-    );
-    return searchResult;
+    final searchResultMap = await _decodeJsonMap(response.data);
+    return ItunesSearchResult.fromJson(searchResultMap);
   }
 }
 
 class PodcastsIndexSearch {
-  final _dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 90),
-    ),
-  );
+  static String? _cachedAppVersion;
+
+  final _dio = _sharedSearchDio;
   final _baseUrl = 'https://api.podcastindex.org';
+
   Future<Map<String, String>> _initSearch() async {
     final unixTime = (DateTime.now().millisecondsSinceEpoch / 1000)
         .round()
         .toString();
     final apiKey = podcastIndexApi['podcastIndexApiKey']!;
     final apiSecret = podcastIndexApi['podcastIndexApiSecret']!;
-    final firstChunk = utf8.encode(apiKey);
-    final secondChunk = utf8.encode(apiSecret);
-    final thirdChunk = utf8.encode(unixTime);
-    var output = AccumulatorSink<Digest>();
-    var input = sha1.startChunkedConversion(output);
-    input.add(firstChunk);
-    input.add(secondChunk);
-    input.add(thirdChunk);
-    input.close();
-    var digest = output.events.single;
+    final digest = sha1.convert(utf8.encode('$apiKey$apiSecret$unixTime'));
+    final version = _cachedAppVersion ??= await AppInfo.version;
 
-    var headers = <String, String>{
+    return <String, String>{
       "X-Auth-Date": unixTime,
       "X-Auth-Key": apiKey,
       "Authorization": digest.toString(),
-      "User-Agent": "Tsacdop/${await AppInfo.version}",
+      "User-Agent": "Tsacdop/$version",
     };
-    return headers;
   }
 
   Future<PodcastIndexSearchResult<dynamic>> searchPodcasts({
@@ -156,22 +168,22 @@ class PodcastsIndexSearch {
         "$_baseUrl/api/1.0/search/byterm"
         "?q=${Uri.encodeComponent(searchText)}&max=$limit&fulltext=true";
     final headers = await _initSearch();
-    final response = await _dio.get(url, options: Options(headers: headers));
-    Map searchResultMap = jsonDecode(response.toString());
-    final searchResult = PodcastIndexSearchResult.fromJson(
-      searchResultMap as Map<String, dynamic>,
+    final response = await _dio.get<dynamic>(
+      url,
+      options: Options(headers: headers),
     );
-    return searchResult;
+    final searchResultMap = await _decodeJsonMap(response.data);
+    return PodcastIndexSearchResult.fromJson(searchResultMap);
   }
 
   Future<IndexEpisodeResult<dynamic>> fetchEpisode({String? rssUrl}) async {
     final url = "$_baseUrl/api/1.0/episodes/byfeedurl?url=$rssUrl";
     final headers = await _initSearch();
-    final response = await _dio.get(url, options: Options(headers: headers));
-    Map searchResultMap = jsonDecode(response.toString());
-    final searchResult = IndexEpisodeResult.fromJson(
-      searchResultMap as Map<String, dynamic>,
+    final response = await _dio.get<dynamic>(
+      url,
+      options: Options(headers: headers),
     );
-    return searchResult;
+    final searchResultMap = await _decodeJsonMap(response.data);
+    return IndexEpisodeResult.fromJson(searchResultMap);
   }
 }

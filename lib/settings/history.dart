@@ -27,10 +27,19 @@ class PlayedHistory extends StatefulWidget {
 
 class _PlayedHistoryState extends State<PlayedHistory>
     with SingleTickerProviderStateMixin {
+  final DBHelper _dbHelper = DBHelper();
+  late final DateFormat _dateTimeFormat = DateFormat.yMd().add_jm();
+  late Future<List<FlSpot>> _chartFuture;
+  late Future<List<PlayHistory>> _playHistoryFuture;
+  late Future<List<SubHistory>> _subHistoryFuture;
+
   @override
   void initState() {
     super.initState();
     _controller = TabController(length: 2, vsync: this);
+    _chartFuture = getData();
+    _playHistoryFuture = _getPlayHistory(_top);
+    _subHistoryFuture = getSubHistory();
   }
 
   @override
@@ -73,7 +82,7 @@ class _PlayedHistoryState extends State<PlayedHistory>
                             bottom: 20,
                           ),
                           child: FutureBuilder<List<FlSpot>>(
-                            future: getData(),
+                            future: _chartFuture,
                             builder: (context, snapshot) {
                               return snapshot.hasData
                                   ? HistoryChart(snapshot.data)
@@ -107,7 +116,7 @@ class _PlayedHistoryState extends State<PlayedHistory>
               controller: _controller,
               children: <Widget>[
                 FutureBuilder<List<PlayHistory>>(
-                  future: _getPlayHistory(_top),
+                  future: _playHistoryFuture,
                   builder: (context, snapshot) {
                     var width = context.width;
                     return snapshot.hasData
@@ -152,13 +161,11 @@ class _PlayedHistoryState extends State<PlayedHistory>
                                                 CrossAxisAlignment.start,
                                             children: <Widget>[
                                               Text(
-                                                DateFormat.yMd()
-                                                    .add_jm()
-                                                    .format(
-                                                      snapshot
-                                                          .data![index]
-                                                          .playdate!,
-                                                    ),
+                                                _dateTimeFormat.format(
+                                                  snapshot
+                                                      .data![index]
+                                                      .playdate!,
+                                                ),
                                                 style: TextStyle(
                                                   color: context.textColor
                                                       .withValues(alpha: 0.8),
@@ -240,7 +247,7 @@ class _PlayedHistoryState extends State<PlayedHistory>
                   },
                 ),
                 FutureBuilder<List<SubHistory>>(
-                  future: getSubHistory(),
+                  future: _subHistoryFuture,
                   builder: (context, snapshot) {
                     return snapshot.hasData
                         ? ListView.builder(
@@ -262,7 +269,7 @@ class _PlayedHistoryState extends State<PlayedHistory>
                                             CrossAxisAlignment.start,
                                         children: <Widget>[
                                           Text(
-                                            DateFormat.yMd().add_jm().format(
+                                            _dateTimeFormat.format(
                                               snapshot.data![index].subDate,
                                             ),
                                             style: TextStyle(
@@ -289,13 +296,9 @@ class _PlayedHistoryState extends State<PlayedHistory>
                                             )
                                           : Text(
                                               s.removedAt(
-                                                DateFormat.yMd()
-                                                    .add_jm()
-                                                    .format(
-                                                      snapshot
-                                                          .data![index]
-                                                          .delDate,
-                                                    ),
+                                                _dateTimeFormat.format(
+                                                  snapshot.data![index].delDate,
+                                                ),
                                               ),
                                               style: TextStyle(
                                                 color: Colors.red,
@@ -343,27 +346,23 @@ class _PlayedHistoryState extends State<PlayedHistory>
 
   /// Get play history.
   Future<List<PlayHistory>> _getPlayHistory(int top) async {
-    var dbHelper = DBHelper();
-    List<PlayHistory> playHistory;
-    playHistory = await dbHelper.getPlayHistory(top);
-    for (var record in playHistory) {
-      await record.getEpisode();
-    }
-    return playHistory;
+    return _dbHelper.getPlayHistory(top);
   }
 
   bool _loadMore = false;
 
   Future<void> _loadMoreData() async {
+    if (!mounted || _loadMore) return;
+    final nextTop = _top + 10;
+    setState(() {
+      _loadMore = true;
+    });
+    final future = _getPlayHistory(nextTop);
+    await future;
     if (mounted) {
       setState(() {
-        _loadMore = true;
-      });
-    }
-    await Future.delayed(Duration(milliseconds: 500));
-    if (mounted) {
-      setState(() {
-        _top = _top + 10;
+        _top = nextTop;
+        _playHistoryFuture = future;
         _loadMore = false;
       });
     }
@@ -372,22 +371,18 @@ class _PlayedHistoryState extends State<PlayedHistory>
   int _top = 10;
 
   Future<List<SubHistory>> getSubHistory() async {
-    var dbHelper = DBHelper();
-    return await dbHelper.getSubHistory();
+    return _dbHelper.getSubHistory();
   }
 
   TabController? _controller;
   List<int> list = const [0, 1, 2, 3, 4, 5, 6];
 
   Future<List<FlSpot>> getData() async {
-    var dbHelper = DBHelper();
-    var stats = <FlSpot>[];
-
-    for (var day in list) {
-      var mins = await dbHelper.listenMins(7 - day);
-      stats.add(FlSpot(day.toDouble(), mins));
-    }
-    return stats;
+    final minsByDay = await _dbHelper.getListenMinsByDays(list.length);
+    return [
+      for (var i = 0; i < list.length; i++)
+        FlSpot(list[i].toDouble(), minsByDay[i]),
+    ];
   }
 
   Future recoverSub(BuildContext context, String url) async {
@@ -395,7 +390,7 @@ class _PlayedHistoryState extends State<PlayedHistory>
       msg: context.s.toastPodcastRecovering,
       gravity: ToastGravity.BOTTOM,
     );
-    var subscribeWorker = context.watch<GroupList>();
+    var subscribeWorker = context.read<GroupList>();
     try {
       var options = BaseOptions(
         connectTimeout: const Duration(seconds: 10),
@@ -448,7 +443,7 @@ class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(_SliverAppBarDelegate oldDelegate) {
-    return true;
+    return _color != oldDelegate._color || _tabBar != oldDelegate._tabBar;
   }
 }
 

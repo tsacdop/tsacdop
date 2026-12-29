@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:isolate';
@@ -13,6 +14,117 @@ import '../local_storage/key_value_storage.dart';
 import '../local_storage/sqflite_localpodcast.dart';
 import '../type/episode_task.dart';
 import '../type/episodebrief.dart';
+
+/// A transparent [List<EpisodeTask>] maintaining lazy O(1) lookup indexes by
+/// `taskId` and `episode.enclosureUrl` while remaining 100% compatible with
+/// direct external mutations (such as `state.episodeTasks.add(...)` in tests).
+class _IndexedEpisodeTaskList extends ListBase<EpisodeTask> {
+  final List<EpisodeTask> _items = <EpisodeTask>[];
+  final Map<String, EpisodeTask> _byTaskId = <String, EpisodeTask>{};
+  final Map<String, EpisodeTask> _byUrl = <String, EpisodeTask>{};
+  bool _dirty = false;
+
+  void _indexOne(EpisodeTask task) {
+    final taskId = task.taskId;
+    if (taskId != null && taskId.isNotEmpty) {
+      _byTaskId[taskId] = task;
+    }
+    final url = task.episode?.enclosureUrl;
+    if (url != null) {
+      _byUrl.putIfAbsent(url, () => task);
+    }
+  }
+
+  void _ensureIndexed() {
+    if (!_dirty) return;
+    _byTaskId.clear();
+    _byUrl.clear();
+    for (final task in _items) {
+      _indexOne(task);
+    }
+    _dirty = false;
+  }
+
+  EpisodeTask? lookupByTaskId(String? taskId) {
+    if (taskId == null || taskId.isEmpty) return null;
+    _ensureIndexed();
+    return _byTaskId[taskId];
+  }
+
+  EpisodeTask? lookupByUrl(String? url) {
+    if (url == null) return null;
+    _ensureIndexed();
+    return _byUrl[url];
+  }
+
+  @override
+  int get length => _items.length;
+
+  @override
+  set length(int newLength) {
+    _items.length = newLength;
+    _dirty = true;
+  }
+
+  @override
+  EpisodeTask operator [](int index) => _items[index];
+
+  @override
+  void operator []=(int index, EpisodeTask value) {
+    _items[index] = value;
+    _dirty = true;
+  }
+
+  @override
+  void add(EpisodeTask element) {
+    _items.add(element);
+    if (!_dirty) {
+      _indexOne(element);
+    }
+  }
+
+  @override
+  void addAll(Iterable<EpisodeTask> iterable) {
+    final startIndex = _items.length;
+    _items.addAll(iterable);
+    if (!_dirty) {
+      for (var i = startIndex; i < _items.length; i++) {
+        _indexOne(_items[i]);
+      }
+    }
+  }
+
+  @override
+  void clear() {
+    _items.clear();
+    _byTaskId.clear();
+    _byUrl.clear();
+    _dirty = false;
+  }
+
+  @override
+  bool remove(Object? element) {
+    final removed = _items.remove(element);
+    if (removed) _dirty = true;
+    return removed;
+  }
+
+  @override
+  EpisodeTask removeAt(int index) {
+    final removed = _items.removeAt(index);
+    _dirty = true;
+    return removed;
+  }
+
+  @override
+  void removeWhere(bool Function(EpisodeTask element) test) {
+    final prevLength = _items.length;
+    _items.removeWhere(test);
+    if (_items.length != prevLength) {
+      _dirty = true;
+    }
+  }
+}
 
 @pragma('vm:entry-point')
 void downloadCallback(String id, int rawStatus, int progress) {
@@ -37,6 +149,7 @@ void autoDownloadCallback(String id, int rawStatus, int progress) {
 class AutoDownloader {
   final DBHelper _dbHelper;
   final List<EpisodeTask> _episodeTasks = [];
+  final Map<String, EpisodeTask> _tasksById = {};
   final Completer _completer = Completer();
   final Completer<void> _enqueueReady = Completer<void>();
   ReceivePort? _port;
@@ -63,23 +176,27 @@ class AutoDownloader {
       final status = DownloadTaskStatus.fromInt(data[1] as int);
       int? progress = data[2];
 
-      for (var episodeTask in _episodeTasks.toList()) {
-        if (episodeTask.taskId == id) {
-          episodeTask.status = status;
-          episodeTask.progress = progress;
-          if (status == DownloadTaskStatus.complete) {
-            _saveMediaId(episodeTask);
-          } else if (status == DownloadTaskStatus.failed ||
-              status == DownloadTaskStatus.canceled) {
-            _episodeTasks.removeWhere(
-              (element) =>
-                  element.episode!.enclosureUrl ==
-                  episodeTask.episode!.enclosureUrl,
-            );
-            _finishIfIdle();
-          }
-        }
+      final episodeTask = id != null ? _tasksById[id] : null;
+      if (episodeTask == null) return;
+      episodeTask.status = status;
+      episodeTask.progress = progress;
+      if (status == DownloadTaskStatus.complete) {
+        _saveMediaId(episodeTask);
+      } else if (status == DownloadTaskStatus.failed ||
+          status == DownloadTaskStatus.canceled) {
+        _removeEpisodeTaskByUrl(episodeTask.episode!.enclosureUrl);
+        _finishIfIdle();
       }
+    });
+  }
+
+  void _removeEpisodeTaskByUrl(String url) {
+    _episodeTasks.removeWhere((element) {
+      final matches = element.episode?.enclosureUrl == url;
+      if (matches && element.taskId != null) {
+        _tasksById.remove(element.taskId);
+      }
+      return matches;
     });
   }
 
@@ -109,6 +226,7 @@ class AutoDownloader {
     );
     if (completeTask == null || completeTask.isEmpty) {
       _episodeTasks.remove(episodeTask);
+      if (episodeTask.taskId != null) _tasksById.remove(episodeTask.taskId);
       _finishIfIdle();
       return;
     }
@@ -123,10 +241,7 @@ class AutoDownloader {
       episodeTask.taskId,
       fileStat.size,
     );
-    _episodeTasks.removeWhere(
-      (element) =>
-          element.episode!.enclosureUrl == episodeTask.episode!.enclosureUrl,
-    );
+    _removeEpisodeTaskByUrl(episodeTask.episode!.enclosureUrl);
     _finishIfIdle();
   }
 
@@ -137,19 +252,23 @@ class AutoDownloader {
     final tasks = await FlutterDownloader.loadTasks();
     if (tasks == null) throw StateError('Could not load download tasks');
     final queuedUrls = tasks.map((task) => task.url).toSet();
+    final createdDirs = <String>{};
+    Directory? cachedDir;
     _enqueuing = true;
     try {
       for (var episode in episodes) {
-        if (queuedUrls.contains(episode.enclosureUrl) ||
-            await _dbHelper.isDownloaded(episode.enclosureUrl)) {
+        if (queuedUrls.contains(episode.enclosureUrl)) continue;
+        queuedUrls.add(episode.enclosureUrl);
+        if (await _dbHelper.isDownloaded(episode.enclosureUrl)) {
           continue;
         }
-        final dir = await _getDownloadDirectory();
+        final dir = cachedDir ??= await _getDownloadDirectory();
         var localPath = path.join(dir.path, episode.feedTitle);
-        final saveDir = Directory(localPath);
-        var hasExisted = await saveDir.exists();
-        if (!hasExisted) {
-          await saveDir.create();
+        if (createdDirs.add(localPath)) {
+          final saveDir = Directory(localPath);
+          if (!await saveDir.exists()) {
+            await saveDir.create();
+          }
         }
         var datePlus = DateTime.now().microsecondsSinceEpoch.toString();
         var fileName =
@@ -164,9 +283,13 @@ class AutoDownloader {
           showNotification: showNotification,
           openFileFromNotification: false,
         );
-        if (taskId == null) continue;
-        queuedUrls.add(episode.enclosureUrl);
-        _episodeTasks.add(EpisodeTask(episode, taskId));
+        if (taskId == null) {
+          queuedUrls.remove(episode.enclosureUrl);
+          continue;
+        }
+        final episodeTask = EpisodeTask(episode, taskId);
+        _episodeTasks.add(episodeTask);
+        _tasksById[taskId] = episodeTask;
         await _dbHelper.saveDownloaded(episode.enclosureUrl, taskId);
       }
     } finally {
@@ -184,8 +307,10 @@ class DownloadState extends ChangeNotifier {
   final DBHelper _dbHelper;
   Future<void> _operations = Future<void>.value();
   ReceivePort? _port;
-  List<EpisodeTask> _episodeTasks = [];
+  _IndexedEpisodeTaskList _episodeTasks = _IndexedEpisodeTaskList();
   List<EpisodeTask> get episodeTasks => _episodeTasks;
+  bool _tasksLoadRequested = false;
+  List<Directory>? _cachedExternalDirs;
 
   DownloadState({DBHelper? dbHelper}) : _dbHelper = dbHelper ?? DBHelper() {
     _autoDelete();
@@ -201,62 +326,96 @@ class DownloadState extends ChangeNotifier {
   }
 
   @override
-  void addListener(VoidCallback listener) async {
-    _loadTasks();
+  void addListener(VoidCallback listener) {
     super.addListener(listener);
+    if (!_tasksLoadRequested) {
+      _tasksLoadRequested = true;
+      _loadTasks();
+    }
   }
 
   Future<void> _loadTasks() => _serialize(() async {
-    _episodeTasks = [];
-    var dbHelper = _dbHelper;
-    var tasks = await FlutterDownloader.loadTasks();
+    final loadedTasks = _IndexedEpisodeTaskList();
+    final dbHelper = _dbHelper;
+    final tasks = await FlutterDownloader.loadTasks();
     if (tasks != null && tasks.isNotEmpty) {
-      for (var task in tasks) {
-        var episode = await dbHelper.getRssItemWithUrl(task.url);
+      final uniqueUrls = <String>{for (final task in tasks) task.url}.toList();
+      final episodesByUrl = <String, EpisodeBrief?>{};
+      const dbConcurrency = 8;
+      for (var i = 0; i < uniqueUrls.length; i += dbConcurrency) {
+        final chunk = uniqueUrls.sublist(
+          i,
+          i + dbConcurrency > uniqueUrls.length
+              ? uniqueUrls.length
+              : i + dbConcurrency,
+        );
+        final results = await Future.wait(
+          chunk.map((url) => dbHelper.getRssItemWithUrl(url)),
+        );
+        for (var j = 0; j < chunk.length; j++) {
+          episodesByUrl[chunk[j]] = results[j];
+        }
+      }
+
+      // Check file existence & size in one stat() syscall concurrently.
+      final completeStats = <String, FileStat>{};
+      final completeTasks = [
+        for (final task in tasks)
+          if (episodesByUrl[task.url] != null &&
+              task.status == DownloadTaskStatus.complete &&
+              task.filename != null)
+            task,
+      ];
+      const fsConcurrency = 16;
+      for (var i = 0; i < completeTasks.length; i += fsConcurrency) {
+        final chunk = completeTasks.sublist(
+          i,
+          i + fsConcurrency > completeTasks.length
+              ? completeTasks.length
+              : i + fsConcurrency,
+        );
+        final stats = await Future.wait(
+          chunk.map((t) => File(path.join(t.savedDir, t.filename)).stat()),
+        );
+        for (var j = 0; j < chunk.length; j++) {
+          completeStats[chunk[j].taskId] = stats[j];
+        }
+      }
+
+      for (final task in tasks) {
+        var episode = episodesByUrl[task.url];
         if (episode == null) {
           await FlutterDownloader.remove(
             taskId: task.taskId,
             shouldDeleteContent: true,
           );
-        } else {
-          if (task.status == DownloadTaskStatus.complete) {
-            var exist = await File(path.join(task.savedDir, task.filename))
-                .exists();
-            if (!exist) {
-              await FlutterDownloader.remove(
-                taskId: task.taskId,
-                shouldDeleteContent: true,
-              );
-              if (episode.downloaded == task.taskId) {
-                await dbHelper.delDownloaded(episode.enclosureUrl);
-              }
-            } else {
-              if (episode.enclosureUrl == episode.mediaId) {
-                var filePath =
-                    'file://${path.join(task.savedDir, Uri.encodeComponent(task.filename!))}';
-                var fileStat = await File(
-                  path.join(task.savedDir, task.filename),
-                ).stat();
-                final saved = await dbHelper.saveMediaId(
-                  episode.enclosureUrl,
-                  filePath,
-                  task.taskId,
-                  fileStat.size,
-                );
-                if (saved == 0) continue;
-                episode = await dbHelper.getRssItemWithUrl(task.url);
-              }
-              _episodeTasks.add(
-                EpisodeTask(
-                  episode,
-                  task.taskId,
-                  progress: task.progress,
-                  status: task.status,
-                ),
-              );
+        } else if (task.status == DownloadTaskStatus.complete) {
+          final fileStat = completeStats[task.taskId];
+          final exist =
+              fileStat != null && fileStat.type != FileSystemEntityType.notFound;
+          if (!exist) {
+            await FlutterDownloader.remove(
+              taskId: task.taskId,
+              shouldDeleteContent: true,
+            );
+            if (episode.downloaded == task.taskId) {
+              await dbHelper.delDownloaded(episode.enclosureUrl);
             }
           } else {
-            _episodeTasks.add(
+            if (episode.enclosureUrl == episode.mediaId) {
+              final filePath =
+                  'file://${path.join(task.savedDir, Uri.encodeComponent(task.filename!))}';
+              final saved = await dbHelper.saveMediaId(
+                episode.enclosureUrl,
+                filePath,
+                task.taskId,
+                fileStat.size,
+              );
+              if (saved == 0) continue;
+              episode = await dbHelper.getRssItemWithUrl(task.url);
+              episodesByUrl[task.url] = episode;
+            }
+            loadedTasks.add(
               EpisodeTask(
                 episode,
                 task.taskId,
@@ -265,16 +424,27 @@ class DownloadState extends ChangeNotifier {
               ),
             );
           }
+        } else {
+          loadedTasks.add(
+            EpisodeTask(
+              episode,
+              task.taskId,
+              progress: task.progress,
+              status: task.status,
+            ),
+          );
         }
       }
     }
+    _episodeTasks = loadedTasks;
     notifyListeners();
   });
 
   Future<Directory> _getDownloadDirectory() async {
     final storage = KeyValueStorage(downloadPositionKey);
     final index = await storage.getInt();
-    final externalDirs = await getExternalStorageDirectories();
+    final externalDirs =
+        _cachedExternalDirs ??= await getExternalStorageDirectories();
     return externalDirs![index];
   }
 
@@ -296,24 +466,24 @@ class DownloadState extends ChangeNotifier {
       final status = DownloadTaskStatus.fromInt(data[1] as int);
       int? progress = data[2];
 
-      for (var episodeTask in _episodeTasks) {
-        if (episodeTask.taskId == id) {
-          episodeTask.status = status;
-          episodeTask.progress = progress;
-          if (status == DownloadTaskStatus.complete) {
-            _saveMediaId(episodeTask).then((value) {
-              notifyListeners();
-            });
-          } else {
-            notifyListeners();
-          }
-        }
+      final episodeTask = _episodeTasks.lookupByTaskId(id);
+      if (episodeTask == null) return;
+      final changed =
+          episodeTask.status != status || episodeTask.progress != progress;
+      episodeTask.status = status;
+      episodeTask.progress = progress;
+      if (status == DownloadTaskStatus.complete) {
+        _saveMediaId(episodeTask).then((value) {
+          notifyListeners();
+        });
+      } else if (changed) {
+        notifyListeners();
       }
     });
   }
 
   Future<void> _saveMediaId(EpisodeTask episodeTask) => _serialize(() async {
-    if (!_episodeTasks.any((task) => task.taskId == episodeTask.taskId)) return;
+    if (_episodeTasks.lookupByTaskId(episodeTask.taskId) == null) return;
     final completeTask = await FlutterDownloader.loadTasksWithRawQuery(
       query: "SELECT * FROM task WHERE task_id = '${episodeTask.taskId}'",
     );
@@ -351,12 +521,9 @@ class DownloadState extends ChangeNotifier {
   }
 
   EpisodeTask episodeToTask(EpisodeBrief? episode) {
-    return _episodeTasks.firstWhere(
-      (task) => task.episode!.enclosureUrl == episode!.enclosureUrl,
-      orElse: () {
-        return EpisodeTask(episode, '');
-      },
-    );
+    if (episode == null) return EpisodeTask(null, '');
+    return _episodeTasks.lookupByUrl(episode.enclosureUrl) ??
+        EpisodeTask(episode, '');
   }
 
   @override
@@ -404,6 +571,63 @@ class DownloadState extends ChangeNotifier {
     }
   });
 
+  /// Batch-enqueue multiple episodes with a single `loadTasks()` IPC, cached
+  /// download directory, and single `notifyListeners()` call.
+  Future<void> startTasks(
+    List<EpisodeBrief> episodes, {
+    bool showNotification = true,
+  }) => _serialize(() async {
+    if (episodes.isEmpty) return;
+    final tasks = await FlutterDownloader.loadTasks();
+    if (tasks == null) throw StateError('Could not load download tasks');
+    final queuedUrls = <String>{for (final task in tasks) task.url};
+    final createdDirs = <String>{};
+    Directory? cachedDir;
+    var addedAny = false;
+
+    for (final episode in episodes) {
+      if (queuedUrls.contains(episode.enclosureUrl)) continue;
+      queuedUrls.add(episode.enclosureUrl);
+      if (await _dbHelper.isDownloaded(episode.enclosureUrl)) continue;
+
+      final dir = cachedDir ??= await _getDownloadDirectory();
+      final localPath = path.join(
+        dir.path,
+        episode.feedTitle?.replaceAll('/', ''),
+      );
+      if (createdDirs.add(localPath)) {
+        final saveDir = Directory(localPath);
+        if (!await saveDir.exists()) {
+          await saveDir.create();
+        }
+      }
+      final datePlus = DateTime.now().microsecondsSinceEpoch.toString();
+      var fileName =
+          '${episode.title!.replaceAll('/', '')}$datePlus.${episode.enclosureUrl.split('/').last.split('.').last}';
+      if (fileName.length > 100) {
+        fileName = fileName.substring(fileName.length - 100);
+      }
+      final taskId = await FlutterDownloader.enqueue(
+        fileName: fileName,
+        url: episode.enclosureUrl,
+        savedDir: localPath,
+        showNotification: showNotification,
+        openFileFromNotification: false,
+      );
+      if (taskId == null) {
+        queuedUrls.remove(episode.enclosureUrl);
+        continue;
+      }
+      _episodeTasks.add(EpisodeTask(episode, taskId));
+      await _dbHelper.saveDownloaded(episode.enclosureUrl, taskId);
+      addedAny = true;
+    }
+
+    if (addedAny) {
+      notifyListeners();
+    }
+  });
+
   Future<void> pauseTask(EpisodeBrief? episode) => _serialize(() async {
     var task = episodeToTask(episode);
     if (task.taskId == '') return;
@@ -420,7 +644,9 @@ class DownloadState extends ChangeNotifier {
     if (newTaskId == null) return;
     await FlutterDownloader.remove(taskId: task.taskId!);
     var index = _episodeTasks.indexOf(task);
-    _episodeTasks[index] = task.copyWith(taskId: newTaskId);
+    if (index >= 0) {
+      _episodeTasks[index] = task.copyWith(taskId: newTaskId);
+    }
     notifyListeners();
     await _dbHelper.saveDownloaded(episode.enclosureUrl, newTaskId);
   });
@@ -432,7 +658,9 @@ class DownloadState extends ChangeNotifier {
     if (newTaskId == null) return;
     await FlutterDownloader.remove(taskId: task.taskId!);
     var index = _episodeTasks.indexOf(task);
-    _episodeTasks[index] = task.copyWith(taskId: newTaskId);
+    if (index >= 0) {
+      _episodeTasks[index] = task.copyWith(taskId: newTaskId);
+    }
     notifyListeners();
     await _dbHelper.saveDownloaded(episode.enclosureUrl, newTaskId);
   });
