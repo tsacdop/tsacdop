@@ -89,21 +89,20 @@ class Playlist extends Equatable {
 
   Future<void> getPlaylist() async {
     episodes.clear();
-    var error = [];
-    if (episodeList.isNotEmpty) {
-      for (var url in episodeList) {
-        var episode = await _dbHelper.getRssItemWithUrl(url);
-        if (episode != null) {
-          episodes.add(episode);
-        } else {
-          error.add(url);
-        }
+    if (episodeList.isEmpty) return;
+    final error = <String>[];
+    final fetched = await _dbHelper.getRssItemsWithUrls(episodeList);
+    for (final url in episodeList) {
+      final episode = fetched[url];
+      if (episode != null) {
+        episodes.add(episode);
+      } else {
+        error.add(url);
       }
     }
     if (error.isNotEmpty) {
-      for (var u in error) {
-        episodeList.remove(u);
-      }
+      final errorSet = error.toSet();
+      episodeList.removeWhere(errorSet.contains);
     }
   }
 

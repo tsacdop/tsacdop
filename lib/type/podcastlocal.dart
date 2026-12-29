@@ -1,9 +1,8 @@
-import 'dart:io';
-
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
 
 import '../util/extension_helper.dart';
+import 'media_cache.dart';
 
 class PodcastLocal extends Equatable {
   final String? title;
@@ -45,30 +44,27 @@ class PodcastLocal extends Equatable {
   });
 
   ImageProvider get avatarImage {
-    return (File(imagePath!).existsSync()
-            ? FileImage(File(imagePath!))
-            : const AssetImage('assets/avatar_backup.png'))
-        as ImageProvider<Object>;
+    final localImage = imagePath;
+    if (cachedLocalFileExists(localImage)) {
+      return cachedFileImage(localImage!);
+    }
+    return backupAvatarImage;
   }
 
   Color backgroudColor(BuildContext context) {
-    if (primaryColor == null || primaryColor!.trim().isEmpty) {
-      return context.accentColor;
-    }
-    return context.brightness == Brightness.light
-        ? primaryColor!.colorizedark()
-        : primaryColor!.colorizeLight();
+    return cachedBackgroundColor(
+      primaryColor,
+      context.brightness,
+      context.accentColor,
+    );
   }
 
   Color cardColor(BuildContext context) {
-    final seedColor = primaryColor == null || primaryColor!.trim().isEmpty
-        ? context.accentColor
-        : primaryColor!.colorizedark();
-    final schema = ColorScheme.fromSeed(
-      seedColor: seedColor,
-      brightness: context.brightness,
+    return cachedCardColor(
+      primaryColor,
+      context.brightness,
+      context.accentColor,
     );
-    return schema.primaryContainer;
   }
 
   PodcastLocal copyWith({int? updateCount, int? episodeCount}) {
