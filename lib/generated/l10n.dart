@@ -1912,6 +1912,134 @@ class S {
     );
   }
 
+  /// `Clear all history`
+  String get clearAllHistory => Intl.message(
+    'Clear all history',
+    name: 'clearAllHistory',
+    desc: '',
+    args: [],
+  );
+
+  /// `Clear listening, subscription, and search history`
+  String get clearAllHistoryDes => Intl.message(
+    'Clear listening, subscription, and search history',
+    name: 'clearAllHistoryDes',
+    desc: '',
+    args: [],
+  );
+
+  /// `Clear listening history`
+  String get clearPlayHistory => Intl.message(
+    'Clear listening history',
+    name: 'clearPlayHistory',
+    desc: '',
+    args: [],
+  );
+
+  /// `Clear subscription history`
+  String get clearSubHistory => Intl.message(
+    'Clear subscription history',
+    name: 'clearSubHistory',
+    desc: '',
+    args: [],
+  );
+
+  /// `Clear search history`
+  String get clearSearchHistory => Intl.message(
+    'Clear search history',
+    name: 'clearSearchHistory',
+    desc: '',
+    args: [],
+  );
+
+  /// `Pause listening history`
+  String get pauseHistory => Intl.message(
+    'Pause listening history',
+    name: 'pauseHistory',
+    desc: '',
+    args: [],
+  );
+
+  /// `Stop recording new listening history`
+  String get pauseHistoryDes => Intl.message(
+    'Stop recording new listening history',
+    name: 'pauseHistoryDes',
+    desc: '',
+    args: [],
+  );
+
+  /// `History cleared`
+  String get historyCleared => Intl.message(
+    'History cleared',
+    name: 'historyCleared',
+    desc: '',
+    args: [],
+  );
+
+  /// `This action cannot be undone.`
+  String get clearHistoryConfirm => Intl.message(
+    'This action cannot be undone.',
+    name: 'clearHistoryConfirm',
+    desc: '',
+    args: [],
+  );
+
+  /// `Font size`
+  String get fontSize => Intl.message(
+    'Font size',
+    name: 'fontSize',
+    desc: '',
+    args: [],
+  );
+
+  /// `Adjust text size across the app`
+  String get fontSizeDes => Intl.message(
+    'Adjust text size across the app',
+    name: 'fontSizeDes',
+    desc: '',
+    args: [],
+  );
+
+  /// `Icon size`
+  String get iconSize => Intl.message(
+    'Icon size',
+    name: 'iconSize',
+    desc: '',
+    args: [],
+  );
+
+  /// `Adjust icon size across the app`
+  String get iconSizeDes => Intl.message(
+    'Adjust icon size across the app',
+    name: 'iconSizeDes',
+    desc: '',
+    args: [],
+  );
+
+  /// `Reset`
+  String get reset => Intl.message(
+    'Reset',
+    name: 'reset',
+    desc: '',
+    args: [],
+  );
+
+  /// `Resume on headphone connect`
+  String get settingsResumeOnHeadphone => Intl.message(
+    'Resume on headphone connect',
+    name: 'settingsResumeOnHeadphone',
+    desc: '',
+    args: [],
+  );
+
+  /// `Resume playback when headphones are reconnected after being unplugged`
+  String get settingsResumeOnHeadphoneDes => Intl.message(
+    'Resume playback when headphones are reconnected after being unplugged',
+    name: 'settingsResumeOnHeadphoneDes',
+    desc: '',
+    args: [],
+  );
+
   /// `Info`
   String get settingsInfo {
     return Intl.message('Info', name: 'settingsInfo', desc: '', args: []);

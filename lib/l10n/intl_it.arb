@@ -741,5 +741,37 @@
     "placeholders": {
       "version": {}
     }
-  }
+  },
+  "clearAllHistory": "Cancella tutta la cronologia",
+  "@clearAllHistory": {},
+  "clearAllHistoryDes": "Cancella la cronologia di ascolto, iscrizioni e ricerche",
+  "@clearAllHistoryDes": {},
+  "clearPlayHistory": "Cancella cronologia di ascolto",
+  "@clearPlayHistory": {},
+  "clearSubHistory": "Cancella cronologia iscrizioni",
+  "@clearSubHistory": {},
+  "clearSearchHistory": "Cancella cronologia ricerche",
+  "@clearSearchHistory": {},
+  "pauseHistory": "Metti in pausa la cronologia di ascolto",
+  "@pauseHistory": {},
+  "pauseHistoryDes": "Interrompi la registrazione della cronologia di ascolto",
+  "@pauseHistoryDes": {},
+  "historyCleared": "Cronologia cancellata",
+  "@historyCleared": {},
+  "clearHistoryConfirm": "Questa azione non può essere annullata.",
+  "@clearHistoryConfirm": {},
+  "fontSize": "Dimensione carattere",
+  "@fontSize": {},
+  "fontSizeDes": "Regola la dimensione del testo nell'app",
+  "@fontSizeDes": {},
+  "iconSize": "Dimensione icone",
+  "@iconSize": {},
+  "iconSizeDes": "Regola la dimensione delle icone nell'app",
+  "@iconSizeDes": {},
+  "reset": "Ripristina",
+  "@reset": {},
+  "settingsResumeOnHeadphone": "Riprendi al collegamento cuffie",
+  "@settingsResumeOnHeadphone": {},
+  "settingsResumeOnHeadphoneDes": "Riprendi la riproduzione quando le cuffie vengono ricollegate",
+  "@settingsResumeOnHeadphoneDes": {}
 }

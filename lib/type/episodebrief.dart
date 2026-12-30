@@ -50,13 +50,18 @@ class EpisodeBrief extends Equatable {
   });
 
   MediaItem toMediaItem() {
+    final artUri = (imagePath != null && imagePath!.isNotEmpty)
+        ? Uri.file(imagePath!)
+        : (episodeImage != null && episodeImage!.isNotEmpty
+            ? Uri.tryParse(episodeImage!)
+            : null);
     return MediaItem(
       id: mediaId!,
       title: title!,
       artist: feedTitle,
       album: feedTitle,
       duration: Duration.zero,
-      artUri: Uri.parse(imagePath == '' ? episodeImage! : 'file://$imagePath'),
+      artUri: artUri,
       extras: {
         'skipSecondsStart': skipSecondsStart,
         'skipSecondsEnd': skipSecondsEnd,

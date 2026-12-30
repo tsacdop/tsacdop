@@ -219,6 +219,24 @@ class _PlaySettingState extends State<PlaySetting> {
                   ),
                 ),
                 const _SpeedList(),
+                Selector<AudioPlayerNotifier, bool>(
+                  selector: (_, audio) => audio.resumeOnHeadphone,
+                  builder: (_, enabled, _) => ListTile(
+                    onTap: () =>
+                        audio.setResumeOnHeadphone(enabled: !enabled),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 4,
+                    ),
+                    title: Text(s.settingsResumeOnHeadphone),
+                    subtitle: Text(s.settingsResumeOnHeadphoneDes),
+                    trailing: Switch(
+                      value: enabled,
+                      onChanged: (value) =>
+                          audio.setResumeOnHeadphone(enabled: value),
+                    ),
+                  ),
+                ),
                 const Divider(height: 1),
                 _sectionHeader(context, s.sleepTimer),
                 ListTile(

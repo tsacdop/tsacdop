@@ -741,5 +741,37 @@
     "placeholders": {
       "version": {}
     }
-  }
+  },
+  "clearAllHistory": "Εκκαθάριση όλου του ιστορικού",
+  "@clearAllHistory": {},
+  "clearAllHistoryDes": "Εκκαθάριση ιστορικού ακρόασης, συνδρομών και αναζήτησης",
+  "@clearAllHistoryDes": {},
+  "clearPlayHistory": "Εκκαθάριση ιστορικού ακρόασης",
+  "@clearPlayHistory": {},
+  "clearSubHistory": "Εκκαθάριση ιστορικού συνδρομών",
+  "@clearSubHistory": {},
+  "clearSearchHistory": "Εκκαθάριση ιστορικού αναζήτησης",
+  "@clearSearchHistory": {},
+  "pauseHistory": "Παύση ιστορικού ακρόασης",
+  "@pauseHistory": {},
+  "pauseHistoryDes": "Διακοπή καταγραφής νέου ιστορικού ακρόασης",
+  "@pauseHistoryDes": {},
+  "historyCleared": "Το ιστορικό εκκαθαρίστηκε",
+  "@historyCleared": {},
+  "clearHistoryConfirm": "Αυτή η ενέργεια δεν μπορεί να αναιρεθεί.",
+  "@clearHistoryConfirm": {},
+  "fontSize": "Μέγεθος γραμματοσειράς",
+  "@fontSize": {},
+  "fontSizeDes": "Προσαρμογή μεγέθους κειμένου στην εφαρμογή",
+  "@fontSizeDes": {},
+  "iconSize": "Μέγεθος εικονιδίων",
+  "@iconSize": {},
+  "iconSizeDes": "Προσαρμογή μεγέθους εικονιδίων στην εφαρμογή",
+  "@iconSizeDes": {},
+  "reset": "Επαναφορά",
+  "@reset": {},
+  "settingsResumeOnHeadphone": "Συνέχιση κατά τη σύνδεση ακουστικών",
+  "@settingsResumeOnHeadphone": {},
+  "settingsResumeOnHeadphoneDes": "Συνέχιση αναπαραγωγής όταν τα ακουστικά επανασυνδεθούν",
+  "@settingsResumeOnHeadphoneDes": {}
 }

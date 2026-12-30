@@ -10,16 +10,21 @@ import 'package:line_icons/line_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:webfeed/webfeed.dart';
 
+import '../local_storage/key_value_storage.dart';
 import '../local_storage/sqflite_localpodcast.dart';
+import '../state/audio_state.dart';
 import '../state/podcast_group.dart';
 import '../type/play_histroy.dart';
 import '../type/search_api/searchpodcast.dart';
 import '../type/sub_history.dart';
 import '../util/extension_helper.dart';
 import '../widgets/custom_widget.dart';
+import '../widgets/general_dialog.dart';
 
 class PlayedHistory extends StatefulWidget {
-  const PlayedHistory({super.key});
+  const PlayedHistory({super.key, this.dbHelper});
+
+  final DBHelper? dbHelper;
 
   @override
   State<PlayedHistory> createState() => _PlayedHistoryState();
@@ -27,7 +32,7 @@ class PlayedHistory extends StatefulWidget {
 
 class _PlayedHistoryState extends State<PlayedHistory>
     with SingleTickerProviderStateMixin {
-  final DBHelper _dbHelper = DBHelper();
+  late final DBHelper _dbHelper = widget.dbHelper ?? DBHelper();
   late final DateFormat _dateTimeFormat = DateFormat.yMd().add_jm();
   late final TabController _controller;
   late Future<List<FlSpot>> _chartFuture;
@@ -78,6 +83,160 @@ class _PlayedHistoryState extends State<PlayedHistory>
         ),
       );
 
+  void _reloadHistory() {
+    if (!mounted) return;
+    setState(() {
+      _top = 10;
+      _loadMore = false;
+      _chartFuture = _getChartData();
+      _playHistoryFuture = _getPlayHistory(_top);
+      _subHistoryFuture = _getSubHistory();
+    });
+  }
+
+  Future<void> _confirmAndClear({
+    required String title,
+    required Future<void> Function() action,
+  }) async {
+    final s = context.s;
+    final confirmed = await generalDialog(
+      context,
+      title: Text(title),
+      content: Text(s.clearHistoryConfirm),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(
+            s.cancel,
+            style: TextStyle(color: context.onSurfaceVariant),
+          ),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(
+            s.confirm,
+            style: TextStyle(
+              color: context.error,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+    if (confirmed != true || !mounted) return;
+    await action();
+    _reloadHistory();
+    Fluttertoast.showToast(
+      msg: s.historyCleared,
+      gravity: ToastGravity.BOTTOM,
+    );
+  }
+
+  void _showManageHistorySheet() {
+    final s = context.s;
+    final audio = context.read<AudioPlayerNotifier>();
+    generalSheet(
+      context,
+      title: s.settingsHistory,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Selector<AudioPlayerNotifier, bool>(
+              selector: (_, a) => a.pauseHistory,
+              builder: (_, paused, _) => SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                secondary: Icon(
+                  paused ? Icons.history_toggle_off_rounded : Icons.history,
+                  color: paused
+                      ? context.accentColor
+                      : context.onSurfaceVariant,
+                ),
+                title: Text(s.pauseHistory),
+                subtitle: Text(s.pauseHistoryDes),
+                value: paused,
+                onChanged: (value) => audio.setPauseHistory(pause: value),
+              ),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              leading: Icon(
+                Icons.headphones_outlined,
+                color: context.onSurfaceVariant,
+              ),
+              title: Text(s.clearPlayHistory),
+              onTap: () {
+                Navigator.of(context).pop();
+                _confirmAndClear(
+                  title: s.clearPlayHistory,
+                  action: _dbHelper.clearPlayHistory,
+                );
+              },
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              leading: Icon(
+                Icons.podcasts_rounded,
+                color: context.onSurfaceVariant,
+              ),
+              title: Text(s.clearSubHistory),
+              onTap: () {
+                Navigator.of(context).pop();
+                _confirmAndClear(
+                  title: s.clearSubHistory,
+                  action: _dbHelper.clearSubHistory,
+                );
+              },
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              leading: Icon(
+                Icons.search_off_rounded,
+                color: context.onSurfaceVariant,
+              ),
+              title: Text(s.clearSearchHistory),
+              onTap: () {
+                Navigator.of(context).pop();
+                _confirmAndClear(
+                  title: s.clearSearchHistory,
+                  action: () => KeyValueStorage(searchHistoryKey).clearList(),
+                );
+              },
+            ),
+            const Divider(height: 1),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              leading: Icon(
+                Icons.delete_sweep_outlined,
+                color: context.error,
+              ),
+              title: Text(
+                s.clearAllHistory,
+                style: TextStyle(
+                  color: context.error,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Text(s.clearAllHistoryDes),
+              onTap: () {
+                Navigator.of(context).pop();
+                _confirmAndClear(
+                  title: s.clearAllHistory,
+                  action: () async {
+                    await _dbHelper.clearAllHistory();
+                    await KeyValueStorage(searchHistoryKey).clearList();
+                  },
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.s;
@@ -93,6 +252,26 @@ class _PlayedHistoryState extends State<PlayedHistory>
                 backgroundColor: context.background,
                 surfaceTintColor: Colors.transparent,
                 leading: CustomBackButton(),
+                actions: [
+                  Selector<AudioPlayerNotifier, bool>(
+                    selector: (_, a) => a.pauseHistory,
+                    builder: (_, paused, _) => paused
+                        ? IconButton(
+                            tooltip: s.pauseHistory,
+                            icon: Icon(
+                              Icons.history_toggle_off_rounded,
+                              color: context.accentColor,
+                            ),
+                            onPressed: _showManageHistorySheet,
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                  IconButton(
+                    tooltip: s.clearAllHistory,
+                    icon: const Icon(Icons.delete_sweep_outlined),
+                    onPressed: _showManageHistorySheet,
+                  ),
+                ],
                 elevation: 0,
                 scrolledUnderElevation: 0,
                 expandedHeight: 260,

@@ -741,5 +741,37 @@
     "placeholders": {
       "version": {}
     }
-  }
+  },
+  "clearAllHistory": "Tüm geçmişi temizle",
+  "@clearAllHistory": {},
+  "clearAllHistoryDes": "Dinleme, abonelik ve arama geçmişini temizle",
+  "@clearAllHistoryDes": {},
+  "clearPlayHistory": "Dinleme geçmişini temizle",
+  "@clearPlayHistory": {},
+  "clearSubHistory": "Abonelik geçmişini temizle",
+  "@clearSubHistory": {},
+  "clearSearchHistory": "Arama geçmişini temizle",
+  "@clearSearchHistory": {},
+  "pauseHistory": "Dinleme geçmişini duraklat",
+  "@pauseHistory": {},
+  "pauseHistoryDes": "Yeni dinleme geçmişini kaydetmeyi durdur",
+  "@pauseHistoryDes": {},
+  "historyCleared": "Geçmiş temizlendi",
+  "@historyCleared": {},
+  "clearHistoryConfirm": "Bu işlem geri alınamaz.",
+  "@clearHistoryConfirm": {},
+  "fontSize": "Yazı tipi boyutu",
+  "@fontSize": {},
+  "fontSizeDes": "Uygulama genelinde metin boyutunu ayarla",
+  "@fontSizeDes": {},
+  "iconSize": "Simge boyutu",
+  "@iconSize": {},
+  "iconSizeDes": "Uygulama genelinde simge boyutunu ayarla",
+  "@iconSizeDes": {},
+  "reset": "Sıfırla",
+  "@reset": {},
+  "settingsResumeOnHeadphone": "Kulaklık takıldığında devam et",
+  "@settingsResumeOnHeadphone": {},
+  "settingsResumeOnHeadphoneDes": "Kulaklık çıkarıldıktan sonra tekrar takıldığında oynatmayı sürdür",
+  "@settingsResumeOnHeadphoneDes": {}
 }

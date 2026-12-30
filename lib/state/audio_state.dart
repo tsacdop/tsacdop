@@ -113,6 +113,8 @@ class AudioPlayerNotifier extends ChangeNotifier {
   );
   final _playlistsStorgae = KeyValueStorage(playlistsAllKey);
   final _playerStateStorage = KeyValueStorage(playerStateKey);
+  final _pauseHistoryStorage = KeyValueStorage(pauseHistoryKey);
+  final _resumeOnHeadphoneStorage = KeyValueStorage(resumeOnHeadphoneKey);
   final cacheStorage = KeyValueStorage(cacheMaxKey);
 
   /// Playing episdoe.
@@ -202,6 +204,10 @@ class AudioPlayerNotifier extends ChangeNotifier {
 
   // ignore: prefer_final_fields
   bool _playerRunning = false;
+
+  bool _pauseHistory = false;
+
+  bool _resumeOnHeadphone = false;
 
   late bool _markListened;
 
@@ -353,6 +359,8 @@ class AudioPlayerNotifier extends ChangeNotifier {
   bool? get skipSilence => _skipSilence;
   bool? get boostVolume => _boostVolume;
   int get volumeGain => _volumeGain;
+  bool get pauseHistory => _pauseHistory;
+  bool get resumeOnHeadphone => _resumeOnHeadphone;
 
   set setSwitchValue(double value) {
     _switchValue = value;
@@ -379,6 +387,8 @@ class AudioPlayerNotifier extends ChangeNotifier {
       _volumeGainStorage.getInt(defaultValue: 3000),
       _fastForwardSecondsStorage.getInt(defaultValue: 30),
       _rewindSecondsStorage.getInt(defaultValue: 30),
+      _pauseHistoryStorage.getBool(defaultValue: false),
+      _resumeOnHeadphoneStorage.getBool(defaultValue: false),
     ]);
     _playerHeight = PlayerHeight.values[results[0] as int];
     _currentSpeed = results[1] as double?;
@@ -387,6 +397,37 @@ class AudioPlayerNotifier extends ChangeNotifier {
     _volumeGain = results[4] as int;
     _fastForwardSeconds = results[5] as int;
     _rewindSeconds = results[6] as int;
+    _pauseHistory = results[7] as bool;
+    _resumeOnHeadphone = results[8] as bool;
+  }
+
+  Future<void> setPauseHistory({required bool pause}) async {
+    _pauseHistory = pause;
+    await _pauseHistoryStorage.saveBool(pause);
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> setResumeOnHeadphone({required bool enabled}) async {
+    _resumeOnHeadphone = enabled;
+    await _resumeOnHeadphoneStorage.saveBool(enabled);
+    if (_initialization != null) {
+      try {
+        await _initialization;
+        if (!_disposed) {
+          await _audioHandler.customAction('setResumeOnHeadphone', {
+            'enabled': enabled,
+          });
+        }
+      } catch (e) {
+        log('Could not sync resumeOnHeadphone', error: e);
+      }
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _recordPlayHistory(PlayHistory history) async {
+    if (_pauseHistory) return;
+    await _dbHelper.saveHistory(history);
   }
 
   Future _savePlayerHeight() async {
@@ -618,7 +659,7 @@ class AudioPlayerNotifier extends ChangeNotifier {
           backgroundAudioPosition! ~/ 1000,
           seekSliderValue,
         );
-        await _dbHelper.saveHistory(history);
+        await _recordPlayHistory(history);
       }
       _queue.addToPlayListAt(episodeNew, 0);
       await updatePlaylist(_queue, updateEpisodes: !fromSearch);
@@ -749,6 +790,10 @@ class AudioPlayerNotifier extends ChangeNotifier {
       });
     }
 
+    await _audioHandler.customAction('setResumeOnHeadphone', {
+      'enabled': _resumeOnHeadphone,
+    });
+
     _mediaitemSubscription = _audioHandler.mediaItem
         .where((event) => event != null)
         .listen((item) async {
@@ -819,15 +864,39 @@ class AudioPlayerNotifier extends ChangeNotifier {
           _savedPlaylist = null;
           _savedPosition = 0;
           await _writePlaybackState('', '', 0);
+          if (prevState != AudioProcessingState.completed && _episode != null) {
+            final completedEpisode = _episode!;
+            if (!_playFromSearchList.contains(completedEpisode)) {
+              final durationSec = _backgroundAudioDuration > 0
+                  ? _backgroundAudioDuration ~/ 1000
+                  : _lastPosition ~/ 1000;
+              await _recordPlayHistory(
+                PlayHistory(
+                  completedEpisode.title,
+                  completedEpisode.enclosureUrl,
+                  durationSec,
+                  1.0,
+                ),
+              );
+            }
+            if (_playlist?.isQueue == true &&
+                _queue.episodes.contains(completedEpisode)) {
+              _queue.delFromPlaylist(completedEpisode);
+              await updatePlaylist(_queue, updateEpisodes: false);
+            }
+          }
         } else {
           _hasResumeState = true;
           await _savePlaybackState(force: !event.playing);
         }
-        if (wasPlaying && !event.playing && _episode != null) {
+        if (wasPlaying &&
+            !event.playing &&
+            event.processingState != AudioProcessingState.completed &&
+            _episode != null) {
           final progress = _backgroundAudioDuration > 0
               ? (_lastPosition / _backgroundAudioDuration).clamp(0.0, 1.0)
               : 0.0;
-          await _dbHelper.saveHistory(
+          await _recordPlayHistory(
             PlayHistory(
               _episode!.title,
               _episode!.enclosureUrl,
@@ -911,7 +980,7 @@ class AudioPlayerNotifier extends ChangeNotifier {
             _seekSliderValue,
           );
         }
-        await _dbHelper.saveHistory(history);
+        await _recordPlayHistory(history);
       }
       if (event is Map && event['playerRunning'] == false && _playerRunning) {
         _loadingPlayback = false;
@@ -925,7 +994,7 @@ class AudioPlayerNotifier extends ChangeNotifier {
             _lastPosition ~/ 1000,
             _seekSliderValue,
           );
-          await _dbHelper.saveHistory(history);
+          await _recordPlayHistory(history);
         }
         if (_playlist!.isEmpty) {
           _episode = null;
@@ -1426,6 +1495,58 @@ class AudioPlayerNotifier extends ChangeNotifier {
   }
 }
 
+class HeadphoneReconnectTracker {
+  // ignore: experimental_member_use
+  static const Set<AudioDeviceType> headphoneDeviceTypes = {
+    // ignore: experimental_member_use
+    AudioDeviceType.wiredHeadset,
+    // ignore: experimental_member_use
+    AudioDeviceType.wiredHeadphones,
+    // ignore: experimental_member_use
+    AudioDeviceType.usbAudio,
+    // ignore: experimental_member_use
+    AudioDeviceType.bluetoothA2dp,
+    // ignore: experimental_member_use
+    AudioDeviceType.bluetoothSco,
+    // ignore: experimental_member_use
+    AudioDeviceType.bluetoothLe,
+  };
+
+  bool enabled;
+  bool _pausedByDisconnect = false;
+
+  HeadphoneReconnectTracker({this.enabled = false});
+
+  bool get pausedByDisconnect => _pausedByDisconnect;
+
+  bool onBecomingNoisy({required bool isPlaying}) {
+    if (!isPlaying) return false;
+    _pausedByDisconnect = true;
+    return true;
+  }
+
+  bool shouldResumeOnDevicesChanged(
+    AudioDevicesChangedEvent event, {
+    required bool isPlaying,
+    required bool canResumePlayback,
+  }) {
+    if (!enabled || !_pausedByDisconnect || isPlaying || !canResumePlayback) {
+      return false;
+    }
+    final headphoneAdded = event.devicesAdded.any(
+      (device) =>
+          device.isOutput && headphoneDeviceTypes.contains(device.type),
+    );
+    if (!headphoneAdded) return false;
+    _pausedByDisconnect = false;
+    return true;
+  }
+
+  void clear() {
+    _pausedByDisconnect = false;
+  }
+}
+
 class CustomAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler {
   static const List<int> _androidCompactActionIndices = [0, 1, 2];
@@ -1481,6 +1602,8 @@ class CustomAudioHandler extends BaseAudioHandler
 
   final cacheStorage = KeyValueStorage(cacheMaxKey);
   final layoutStorage = KeyValueStorage(notificationLayoutKey);
+  final _resumeOnHeadphoneStorage = KeyValueStorage(resumeOnHeadphoneKey);
+  final _headphoneTracker = HeadphoneReconnectTracker();
   final _equalizer = AndroidEqualizer();
   final _loudnessEnhancer = AndroidLoudnessEnhancer();
   late final AudioPlayer _player = AudioPlayer(
@@ -1581,6 +1704,9 @@ class CustomAudioHandler extends BaseAudioHandler
   }
 
   Future<void> _configureAudioSession() async {
+    _headphoneTracker.enabled = await _resumeOnHeadphoneStorage.getBool(
+      defaultValue: false,
+    );
     final session = await AudioSession.instance;
     // Let the car reduce the output volume without pausing playback.
     await session.configure(
@@ -1605,7 +1731,23 @@ class CustomAudioHandler extends BaseAudioHandler
       }
     });
     session.becomingNoisyEventStream.listen((_) {
-      if (_player.playing) unawaited(pause());
+      if (_headphoneTracker.onBecomingNoisy(isPlaying: _player.playing)) {
+        _interrupted = false;
+        unawaited(_player.pause());
+      }
+    });
+    session.devicesChangedEventStream.listen((event) {
+      final canResume =
+          queue.value.isNotEmpty &&
+          _player.processingState != ProcessingState.idle &&
+          _player.processingState != ProcessingState.completed;
+      if (_headphoneTracker.shouldResumeOnDevicesChanged(
+        event,
+        isPlaying: _player.playing,
+        canResumePlayback: canResume,
+      )) {
+        unawaited(play());
+      }
     });
   }
 
@@ -1636,6 +1778,7 @@ class CustomAudioHandler extends BaseAudioHandler
   Future<void> play() async {
     await _audioSessionReady;
     _interrupted = false;
+    _headphoneTracker.clear();
     final wasPlaying = playing;
     await super.play();
     if (wasPlaying) {
@@ -1664,6 +1807,7 @@ class CustomAudioHandler extends BaseAudioHandler
   @override
   Future<void> pause() async {
     _interrupted = false;
+    _headphoneTracker.clear();
     await _player.pause();
   }
 
@@ -1711,6 +1855,7 @@ class CustomAudioHandler extends BaseAudioHandler
   Future<void> stop() async {
     _stopAtEnd = false;
     _interrupted = false;
+    _headphoneTracker.clear();
     _lastEmittedPosition = null;
     customEvent.add({'playerStopping': true, 'position': _player.position});
     await _player.stop();
@@ -1789,6 +1934,9 @@ class CustomAudioHandler extends BaseAudioHandler
       case 'addQueueItemAt':
         await _addQueueItemAt(argument!['mediaItem'], argument['index']);
         break;
+      case 'setResumeOnHeadphone':
+        _headphoneTracker.enabled = argument!['enabled'] == true;
+        break;
       default:
         super.customAction(function, argument);
     }
@@ -1827,11 +1975,22 @@ class CustomAudioHandler extends BaseAudioHandler
     }
   }
 
+  @visibleForTesting
+  static Uri parseMediaUri(String mediaId) {
+    final parsed = Uri.tryParse(mediaId);
+    if (parsed != null) return parsed;
+    if (mediaId.startsWith('file://')) {
+      return Uri.file(mediaId.substring(7));
+    }
+    return Uri.parse(mediaId);
+  }
+
   static AudioSource _itemToSource(MediaItem item) {
+    final skipStart = (item.extras?['skipSecondsStart'] as int?) ?? 0;
     return ClippingAudioSource(
-      start: Duration(seconds: item.extras!['skipSecondsStart']),
+      start: Duration(seconds: skipStart),
       // end: Duration(seconds: item.extras['skipSecondsEnd']),
-      child: AudioSource.uri(Uri.parse(item.id)),
+      child: AudioSource.uri(parseMediaUri(item.id)),
     );
   }
 }

@@ -11,8 +11,9 @@ class PodcastSoundbite {
     if (element == null) {
       return null;
     }
-    var startTime = double.parse(element.getAttribute("startTime")!);
-    var duration = double.parse(element.getAttribute("duration")!);
+    var startTime =
+        double.tryParse(element.getAttribute("startTime") ?? '') ?? 0;
+    var duration = double.tryParse(element.getAttribute("duration") ?? '') ?? 0;
     var info = element.innerText;
 
     return PodcastSoundbite(startTime, duration, info);

@@ -120,7 +120,7 @@ class DBHelper {
     final path = join(documentsDirectory, "podcasts.db");
     final theDb = await openDatabase(
       path,
-      version: 8,
+      version: 9,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -174,7 +174,8 @@ class DBHelper {
         duration INTEGER DEFAULT 0, explicit INTEGER DEFAULT 0, liked INTEGER DEFAULT 0,
         liked_date INTEGER DEFAULT 0, downloaded TEXT DEFAULT 'ND',
         download_date INTEGER DEFAULT 0, media_id TEXT, is_new INTEGER DEFAULT 0,
-        chapter_link TEXT DEFAULT '', hosts TEXT DEFAULT '', episode_image TEXT DEFAULT '')""",
+        chapter_link TEXT DEFAULT '', hosts TEXT DEFAULT '', episode_image TEXT DEFAULT '',
+        guid TEXT DEFAULT '')""",
     );
     await db.execute(
       """CREATE TABLE PlayHistory(id INTEGER PRIMARY KEY, title TEXT, enclosure_url TEXT,
@@ -185,6 +186,7 @@ class DBHelper {
         add_date INTEGER, remove_date INTEGER DEFAULT 0, status INTEGER DEFAULT 0)""",
     );
     await _createIndexes(db);
+    await _ensureGuidIndex(db);
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -195,6 +197,7 @@ class DBHelper {
     if (oldVersion < 6) await _v6Update(db);
     if (oldVersion < 7) await _v7Update(db);
     if (oldVersion < 8) await _v8Update(db);
+    if (oldVersion < 9 && newVersion >= 9) await _v9Update(db);
   }
 
   Future<void> _v2Update(Database db) async {
@@ -248,6 +251,21 @@ class DBHelper {
     // Repair any database upgraded from v1-v5 -> v7 by older builds that skipped _v7Update.
     await _v7Update(db);
     await _createIndexes(db);
+  }
+
+  Future<void> _v9Update(Database db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(Episodes)');
+    final hasGuid = cols.any((c) => c['name'] == 'guid');
+    if (!hasGuid) {
+      await db.execute("ALTER TABLE Episodes ADD guid TEXT DEFAULT ''");
+    }
+    await _ensureGuidIndex(db);
+  }
+
+  Future<void> _ensureGuidIndex(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_episodes_feed_guid ON Episodes (feed_id, guid)',
+    );
   }
 
   Future<void> _createIndexes(Database db) async {
@@ -890,6 +908,24 @@ class DBHelper {
     ];
   }
 
+  Future<void> clearPlayHistory() async {
+    final dbClient = await database;
+    await dbClient.rawDelete('DELETE FROM PlayHistory');
+  }
+
+  Future<void> clearSubHistory() async {
+    final dbClient = await database;
+    await dbClient.rawDelete('DELETE FROM SubscribeHistory');
+  }
+
+  Future<void> clearAllHistory() async {
+    final dbClient = await database;
+    await dbClient.transaction((txn) async {
+      await txn.rawDelete('DELETE FROM PlayHistory');
+      await txn.rawDelete('DELETE FROM SubscribeHistory');
+    });
+  }
+
   Future<double> listenMins(int day) async {
     final dbClient = await database;
     final now = DateTime.now();
@@ -1027,48 +1063,78 @@ class DBHelper {
     return _isXimalaya(rawUrl) ? rawUrl.split('=').last : rawUrl;
   }
 
+  static String _normalizeEpisodeText(String? value) => (value ?? '').trim();
+
+  Future<bool> _episodesHasGuidColumn(DatabaseExecutor db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(Episodes)');
+    return cols.any((c) => c['name'] == 'guid');
+  }
+
   Future<int> savePodcastRss(RssFeed feed, String id) async {
     final items = feed.items ?? const <RssItem>[];
     final result = items.length;
-    final rowsToInsert = <List<Object?>>[];
-    for (final item in items) {
-      final url = _extractEnclosureUrl(item);
-      if (url == null) continue;
-      final description = _getDescription(
-        item.content?.value ?? '',
-        item.description ?? '',
-        item.itunes?.summary ?? '',
-      );
-      final title = item.itunes?.title ?? item.title;
-      final length = item.enclosure?.length;
-      final pubDate = item.pubDate;
-      final milliseconds = _parsePubDate(pubDate).millisecondsSinceEpoch;
-      final duration = item.itunes?.duration?.inSeconds ?? 0;
-      final explicit = _getExplicit(item.itunes?.explicit);
-      final chapter = item.podcastChapters?.url ?? '';
-      final image = item.itunes?.image?.href ?? '';
-      rowsToInsert.add([
-        title,
-        url,
-        length,
-        pubDate,
-        description,
-        id,
-        milliseconds,
-        duration,
-        explicit,
-        url,
-        chapter,
-        image,
-      ]);
-    }
-
     final dbClient = await database;
     await dbClient.transaction((txn) async {
+      final hasGuid = await _episodesHasGuidColumn(txn);
+      final seenUrls = <String>{};
+      final seenGuids = <String>{};
+      final seenTitlePubDate = <(String, String)>{};
+      final seenTitleMs = <(String, int)>{};
+      final rowsToInsert = <List<Object?>>[];
+
+      for (final item in items) {
+        final url = _extractEnclosureUrl(item);
+        if (url == null || !seenUrls.add(url)) continue;
+        final guid = _normalizeEpisodeText(item.guid);
+        if (guid.isNotEmpty && !seenGuids.add(guid)) continue;
+        final title = item.itunes?.title ?? item.title;
+        final normalizedTitle = _normalizeEpisodeText(title);
+        final pubDate = item.pubDate;
+        final normalizedPubDate = _normalizeEpisodeText(pubDate);
+        final milliseconds = _parsePubDate(pubDate).millisecondsSinceEpoch;
+        if (normalizedTitle.isNotEmpty && normalizedPubDate.isNotEmpty) {
+          if (seenTitlePubDate.contains((normalizedTitle, normalizedPubDate)) ||
+              seenTitleMs.contains((normalizedTitle, milliseconds))) {
+            continue;
+          }
+          seenTitlePubDate.add((normalizedTitle, normalizedPubDate));
+          seenTitleMs.add((normalizedTitle, milliseconds));
+        }
+
+        final description = _getDescription(
+          item.content?.value ?? '',
+          item.description ?? '',
+          item.itunes?.summary ?? '',
+        );
+        final length = item.enclosure?.length;
+        final duration = item.itunes?.duration?.inSeconds ?? 0;
+        final explicit = _getExplicit(item.itunes?.explicit);
+        final chapter = item.podcastChapters?.url ?? '';
+        final image = item.itunes?.image?.href ?? '';
+        rowsToInsert.add([
+          title,
+          url,
+          length,
+          pubDate,
+          description,
+          id,
+          milliseconds,
+          duration,
+          explicit,
+          url,
+          chapter,
+          image,
+          if (hasGuid) guid,
+        ]);
+      }
+
       if (rowsToInsert.isNotEmpty) {
         final batch = txn.batch();
-        const sql =
-            """INSERT OR REPLACE INTO Episodes(title, enclosure_url, enclosure_length, pubDate,
+        final sql = hasGuid
+            ? """INSERT OR REPLACE INTO Episodes(title, enclosure_url, enclosure_length, pubDate,
+                description, feed_id, milliseconds, duration, explicit, media_id, chapter_link,
+                episode_image, guid) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+            : """INSERT OR REPLACE INTO Episodes(title, enclosure_url, enclosure_length, pubDate,
                 description, feed_id, milliseconds, duration, explicit, media_id, chapter_link,
                 episode_image) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""";
         for (final row in rowsToInsert) {
@@ -1109,35 +1175,107 @@ class DBHelper {
           [podcastLocal.id],
         );
       }
+      final hasGuid = await _episodesHasGuidColumn(txn);
       final existingRows = await txn.rawQuery(
-        'SELECT enclosure_url FROM Episodes WHERE feed_id = ?',
+        hasGuid
+            ? 'SELECT id, enclosure_url, title, pubDate, milliseconds, guid '
+                  'FROM Episodes WHERE feed_id = ?'
+            : 'SELECT id, enclosure_url, title, pubDate, milliseconds '
+                  'FROM Episodes WHERE feed_id = ?',
         [podcastLocal.id],
       );
-      final existingUrls = <String>{
-        for (final row in existingRows)
-          if (row['enclosure_url'] is String) row['enclosure_url'] as String,
-      };
+      final existingUrls = <String>{};
+      final existingGuids = <String>{};
+      final existingByTitlePubDate =
+          <(String, String), ({int? rowId, String guid})>{};
+      final existingByTitleMs = <(String, int), ({int? rowId, String guid})>{};
+
+      for (final row in existingRows) {
+        final url = row['enclosure_url'] as String?;
+        if (url != null) existingUrls.add(url);
+        final rowId = row['id'] as int?;
+        final guid = hasGuid
+            ? _normalizeEpisodeText(row['guid'] as String?)
+            : '';
+        if (guid.isNotEmpty) existingGuids.add(guid);
+        final normTitle = _normalizeEpisodeText(row['title'] as String?);
+        final normPubDate = _normalizeEpisodeText(row['pubDate'] as String?);
+        final ms = row['milliseconds'] as int?;
+        if (normTitle.isNotEmpty && normPubDate.isNotEmpty) {
+          existingByTitlePubDate.putIfAbsent(
+            (normTitle, normPubDate),
+            () => (rowId: rowId, guid: guid),
+          );
+          if (ms != null) {
+            existingByTitleMs.putIfAbsent(
+              (normTitle, ms),
+              () => (rowId: rowId, guid: guid),
+            );
+          }
+        }
+      }
       final count = existingUrls.length;
 
       final batch = txn.batch();
-      var pendingInserts = 0;
-      const insertSql =
-          """INSERT OR IGNORE INTO Episodes(title, enclosure_url, enclosure_length, pubDate,
+      var pendingOps = 0;
+      final insertSql = hasGuid
+          ? """INSERT OR IGNORE INTO Episodes(title, enclosure_url, enclosure_length, pubDate,
+                description, feed_id, milliseconds, duration, explicit, media_id, chapter_link,
+                episode_image, is_new, guid) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+          : """INSERT OR IGNORE INTO Episodes(title, enclosure_url, enclosure_length, pubDate,
                 description, feed_id, milliseconds, duration, explicit, media_id, chapter_link,
                 episode_image, is_new) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""";
       for (final item in items) {
         final url = _extractEnclosureUrl(item);
         if (url == null || existingUrls.contains(url)) continue;
+        final guid = _normalizeEpisodeText(item.guid);
+        if (guid.isNotEmpty && existingGuids.contains(guid)) continue;
+
+        final title = item.itunes?.title ?? item.title;
+        final normTitle = _normalizeEpisodeText(title);
+        final pubDate = item.pubDate;
+        final normPubDate = _normalizeEpisodeText(pubDate);
+        final milliseconds = _parsePubDate(pubDate).millisecondsSinceEpoch;
+
+        if (normTitle.isNotEmpty && normPubDate.isNotEmpty) {
+          final match =
+              existingByTitlePubDate[(normTitle, normPubDate)] ??
+              existingByTitleMs[(normTitle, milliseconds)];
+          if (match != null) {
+            if (hasGuid &&
+                guid.isNotEmpty &&
+                match.guid.isEmpty &&
+                match.rowId != null) {
+              batch.rawUpdate(
+                'UPDATE Episodes SET guid = ? WHERE id = ?',
+                [guid, match.rowId],
+              );
+              existingGuids.add(guid);
+              pendingOps++;
+            }
+            continue;
+          }
+        }
+
         existingUrls.add(url);
+        if (guid.isNotEmpty) existingGuids.add(guid);
+        if (normTitle.isNotEmpty && normPubDate.isNotEmpty) {
+          existingByTitlePubDate[(normTitle, normPubDate)] = (
+            rowId: null,
+            guid: guid,
+          );
+          existingByTitleMs[(normTitle, milliseconds)] = (
+            rowId: null,
+            guid: guid,
+          );
+        }
+
         final description = _getDescription(
           item.content?.value ?? '',
           item.description ?? '',
           item.itunes?.summary ?? '',
         );
-        final title = item.itunes?.title ?? item.title;
         final length = item.enclosure?.length ?? 0;
-        final pubDate = item.pubDate;
-        final milliseconds = _parsePubDate(pubDate).millisecondsSinceEpoch;
         final duration = item.itunes?.duration?.inSeconds ?? 0;
         final explicit = _getExplicit(item.itunes?.explicit);
         final chapter = item.podcastChapters?.url ?? '';
@@ -1156,12 +1294,13 @@ class DBHelper {
           chapter,
           image,
           isNewValue,
+          if (hasGuid) guid,
         ]);
-        pendingInserts++;
+        pendingOps++;
       }
 
       var countUpdate = count;
-      if (pendingInserts > 0) {
+      if (pendingOps > 0) {
         await batch.commit(noResult: true);
         countUpdate =
             Sqflite.firstIntValue(

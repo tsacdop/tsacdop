@@ -741,5 +741,37 @@
     "placeholders": {
       "version": {}
     }
-  }
+  },
+  "clearAllHistory": "Очистить всю историю",
+  "@clearAllHistory": {},
+  "clearAllHistoryDes": "Очистить историю прослушивания, подписок и поиска",
+  "@clearAllHistoryDes": {},
+  "clearPlayHistory": "Очистить историю прослушивания",
+  "@clearPlayHistory": {},
+  "clearSubHistory": "Очистить историю подписок",
+  "@clearSubHistory": {},
+  "clearSearchHistory": "Очистить историю поиска",
+  "@clearSearchHistory": {},
+  "pauseHistory": "Приостановить историю прослушивания",
+  "@pauseHistory": {},
+  "pauseHistoryDes": "Не записывать новую историю прослушивания",
+  "@pauseHistoryDes": {},
+  "historyCleared": "История очищена",
+  "@historyCleared": {},
+  "clearHistoryConfirm": "Это действие нельзя отменить.",
+  "@clearHistoryConfirm": {},
+  "fontSize": "Размер шрифта",
+  "@fontSize": {},
+  "fontSizeDes": "Настроить размер текста в приложении",
+  "@fontSizeDes": {},
+  "iconSize": "Размер значков",
+  "@iconSize": {},
+  "iconSizeDes": "Настроить размер значков в приложении",
+  "@iconSizeDes": {},
+  "reset": "Сбросить",
+  "@reset": {},
+  "settingsResumeOnHeadphone": "Возобновлять при подключении наушников",
+  "@settingsResumeOnHeadphone": {},
+  "settingsResumeOnHeadphoneDes": "Возобновлять воспроизведение при повторном подключении наушников",
+  "@settingsResumeOnHeadphoneDes": {}
 }

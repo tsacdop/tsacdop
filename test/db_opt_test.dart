@@ -208,6 +208,146 @@ void main() {
       expect(ep.episodeImage, '');
     });
 
+    test(
+      'upgrades v8 -> v9 with guid column and deduplicates refreshed episodes with rotating URLs',
+      () async {
+        final dbPath = p.join(tempDir.path, 'upgrade_v9_dedup.db');
+        final probe = DBHelper();
+        final v8Db = await databaseFactoryFfi.openDatabase(
+          dbPath,
+          options: OpenDatabaseOptions(
+            version: 8,
+            onConfigure: DBHelper.configureDatabaseForTest,
+            onCreate: (db, version) async {
+              // Simulate an existing v8 database without guid column.
+              await db.execute(
+                """CREATE TABLE PodcastLocal(id TEXT PRIMARY KEY,title TEXT,
+                  imageUrl TEXT,rssUrl TEXT UNIQUE, primaryColor TEXT, author TEXT,
+                  description TEXT, add_date INTEGER, imagePath TEXT, provider TEXT, link TEXT,
+                  background_image TEXT DEFAULT '', hosts TEXT DEFAULT '',update_count INTEGER DEFAULT 0,
+                  episode_count INTEGER DEFAULT 0, skip_seconds INTEGER DEFAULT 0,
+                  auto_download INTEGER DEFAULT 0, skip_seconds_end INTEGER DEFAULT 0,
+                  never_update INTEGER DEFAULT 0, funding TEXT DEFAULT '[]',
+                  hide_new_mark INTEGER DEFAULT 0 )""",
+              );
+              await db.execute(
+                """CREATE TABLE Episodes(id INTEGER PRIMARY KEY,title TEXT,
+                  enclosure_url TEXT UNIQUE, enclosure_length INTEGER, pubDate TEXT,
+                  description TEXT, feed_id TEXT, feed_link TEXT, milliseconds INTEGER,
+                  duration INTEGER DEFAULT 0, explicit INTEGER DEFAULT 0, liked INTEGER DEFAULT 0,
+                  liked_date INTEGER DEFAULT 0, downloaded TEXT DEFAULT 'ND',
+                  download_date INTEGER DEFAULT 0, media_id TEXT, is_new INTEGER DEFAULT 0,
+                  chapter_link TEXT DEFAULT '', hosts TEXT DEFAULT '', episode_image TEXT DEFAULT '')""",
+              );
+              await db.execute(
+                """CREATE TABLE PlayHistory(id INTEGER PRIMARY KEY, title TEXT, enclosure_url TEXT,
+                  seconds REAL, seek_value REAL, add_date INTEGER, listen_time INTEGER DEFAULT 0)""",
+              );
+              await db.execute(
+                """CREATE TABLE SubscribeHistory(id TEXT PRIMARY KEY, title TEXT, rss_url TEXT UNIQUE,
+                  add_date INTEGER, remove_date INTEGER DEFAULT 0, status INTEGER DEFAULT 0)""",
+              );
+            },
+          ),
+        );
+        await v8Db.insert('PodcastLocal', {
+          'id': 'pod-dup',
+          'title': 'Patreon Pod',
+          'rssUrl': 'https://patreon.example/rss',
+          'add_date': 1000,
+          'imagePath': '',
+        });
+        await v8Db.insert('Episodes', {
+          'title': 'Episode One',
+          'enclosure_url': 'https://cdn.example/ep1.mp3?token=old1',
+          'pubDate': 'Mon, 01 Jan 2024 10:00:00 +0000',
+          'feed_id': 'pod-dup',
+          'milliseconds': DateTime.utc(2024, 1, 1, 10).millisecondsSinceEpoch,
+          'media_id': 'https://cdn.example/ep1.mp3?token=old1',
+        });
+        await v8Db.close();
+
+        final v9Db = await databaseFactoryFfi.openDatabase(
+          dbPath,
+          options: OpenDatabaseOptions(
+            version: 9,
+            onConfigure: DBHelper.configureDatabaseForTest,
+            onCreate: probe.onCreateForTest,
+            onUpgrade: probe.onUpgradeForTest,
+          ),
+        );
+        addTearDown(v9Db.close);
+        final helper = _TestDBHelper(v9Db);
+        const pod = PodcastLocal(
+          'Patreon Pod',
+          '',
+          'https://patreon.example/rss',
+          '',
+          '',
+          'pod-dup',
+          '',
+          '',
+          '',
+          [],
+        );
+
+        // Refresh 1: Episode One has rotated URL + guid (matches legacy row by
+        // title+pubDate and backfills guid), Episode Two is genuinely new.
+        final feed1 = RssFeed.parse('''<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Patreon Pod</title>
+  <item>
+    <title>Episode One</title>
+    <guid>guid-ep-1</guid>
+    <pubDate>Mon, 01 Jan 2024 10:00:00 +0000</pubDate>
+    <enclosure url="https://cdn.example/ep1.mp3?token=rotated2" length="1000" type="audio/mpeg" />
+  </item>
+  <item>
+    <title>Episode Two</title>
+    <guid>guid-ep-2</guid>
+    <pubDate>Tue, 02 Jan 2024 10:00:00 +0000</pubDate>
+    <enclosure url="https://cdn.example/ep2.mp3?token=aaa" length="2000" type="audio/mpeg" />
+  </item>
+  <item>
+    <title>Episode No Guid</title>
+    <pubDate>Wed, 03 Jan 2024 10:00:00 +0000</pubDate>
+    <enclosure url="https://cdn.example/ep3.mp3?ts=100" length="3000" type="audio/mpeg" />
+  </item>
+</channel></rss>''');
+
+        final added1 = await helper.updatePodcastRssFromFeed(pod, feed1);
+        expect(added1, 2);
+
+        // Refresh 2: All 3 episodes rotate URLs; Episode One even tweaks its
+        // title (caught via backfilled guid), Episode No Guid keeps title+pubDate.
+        final feed2 = RssFeed.parse('''<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Patreon Pod</title>
+  <item>
+    <title>Episode One (Remastered)</title>
+    <guid>guid-ep-1</guid>
+    <pubDate>Mon, 01 Jan 2024 10:00:00 +0000</pubDate>
+    <enclosure url="https://cdn.example/ep1.mp3?token=rotated3" length="1000" type="audio/mpeg" />
+  </item>
+  <item>
+    <title>Episode Two</title>
+    <guid>guid-ep-2</guid>
+    <pubDate>Tue, 02 Jan 2024 10:00:00 +0000</pubDate>
+    <enclosure url="https://cdn.example/ep2.mp3?token=bbb" length="2000" type="audio/mpeg" />
+  </item>
+  <item>
+    <title>Episode No Guid</title>
+    <pubDate>Wed, 03 Jan 2024 10:00:00 +0000</pubDate>
+    <enclosure url="https://cdn.example/ep3.mp3?ts=200" length="3000" type="audio/mpeg" />
+  </item>
+</channel></rss>''');
+
+        final added2 = await helper.updatePodcastRssFromFeed(pod, feed2);
+        expect(added2, 0);
+
+        final episodes = await helper.getRssItem('pod-dup', -1);
+        expect(episodes, hasLength(3));
+      },
+    );
+
     test('upgrades broken v7 (missing hide_new_mark) -> v8 safely', () async {
       final dbPath = p.join(tempDir.path, 'broken_v7.db');
       final v7Db = await databaseFactoryFfi.openDatabase(
@@ -373,13 +513,14 @@ void main() {
       // Update with 3 new episodes + existing 9.
       final updatedFeed = _buildSyntheticFeed(12, startIndex: 0);
       final added = await helper.updatePodcastRssFromFeed(podcast, updatedFeed);
-      // Items 1, 10, 11 plus item 0 (non-ximalaya URL) = 4 newly inserted URLs.
-      expect(added, 4);
-      expect(await helper.getPodcastUpdateCounts('feed-1'), 4);
+      // Items 1, 10, 11 are genuinely new; item 0 (same title + pubDate,
+      // different enclosure URL) is deduplicated instead of duplicated.
+      expect(added, 3);
+      expect(await helper.getPodcastUpdateCounts('feed-1'), 3);
 
       // Skipping unchanged feed with removeMark=1 keeps is_new but resets update_count.
       await helper.clearPodcastUpdateCountsBatch(['feed-1'], removeMark: 1);
-      expect(await helper.getPodcastUpdateCounts('feed-1'), 4);
+      expect(await helper.getPodcastUpdateCounts('feed-1'), 3);
       final podRows = await helper.getPodcastLocal(['feed-1']);
       expect(podRows.single.updateCount, 0);
 

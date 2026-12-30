@@ -741,5 +741,37 @@
     "placeholders": {
       "version": {}
     }
-  }
+  },
+  "clearAllHistory": "Limpar todo o histórico",
+  "@clearAllHistory": {},
+  "clearAllHistoryDes": "Limpar histórico de reprodução, assinaturas e pesquisa",
+  "@clearAllHistoryDes": {},
+  "clearPlayHistory": "Limpar histórico de reprodução",
+  "@clearPlayHistory": {},
+  "clearSubHistory": "Limpar histórico de assinaturas",
+  "@clearSubHistory": {},
+  "clearSearchHistory": "Limpar histórico de pesquisa",
+  "@clearSearchHistory": {},
+  "pauseHistory": "Pausar histórico de reprodução",
+  "@pauseHistory": {},
+  "pauseHistoryDes": "Parar de gravar novo histórico de reprodução",
+  "@pauseHistoryDes": {},
+  "historyCleared": "Histórico limpo",
+  "@historyCleared": {},
+  "clearHistoryConfirm": "Esta ação não pode ser desfeita.",
+  "@clearHistoryConfirm": {},
+  "fontSize": "Tamanho da fonte",
+  "@fontSize": {},
+  "fontSizeDes": "Ajustar o tamanho do texto no aplicativo",
+  "@fontSizeDes": {},
+  "iconSize": "Tamanho dos ícones",
+  "@iconSize": {},
+  "iconSizeDes": "Ajustar o tamanho dos ícones no aplicativo",
+  "@iconSizeDes": {},
+  "reset": "Redefinir",
+  "@reset": {},
+  "settingsResumeOnHeadphone": "Retomar ao conectar fones",
+  "@settingsResumeOnHeadphone": {},
+  "settingsResumeOnHeadphoneDes": "Retomar a reprodução quando os fones forem reconectados",
+  "@settingsResumeOnHeadphoneDes": {}
 }

@@ -283,4 +283,91 @@ void main() {
     expect(reopened.canResume, isFalse);
     expect(audio.canResume, isFalse);
   });
+
+  test(
+    'completing the last episode in Queue removes it and saves completed history',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        autoPlayKey: 0,
+        playlistsAllKey:
+            '{"playlists":[{"name":"Queue","id":"queue","isLocal":false,"episodeList":["${paused.enclosureUrl}"]}]}',
+        playerStateKey: ['queue', paused.enclosureUrl, '1000'],
+      });
+      await audio.playFromLastPosition();
+      expect(audio.queue.episodeList, [paused.enclosureUrl]);
+
+      handler.progress(3600000);
+      handler.playbackState.add(
+        PlaybackState(
+          processingState: AudioProcessingState.completed,
+          playing: false,
+          updatePosition: const Duration(hours: 1),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(audio.queue.episodes, isEmpty);
+      expect(audio.queue.episodeList, isEmpty);
+      expect(database.histories, isNotEmpty);
+      expect(database.histories.last.url, paused.enclosureUrl);
+      expect(database.histories.last.seekValue, 1.0);
+    },
+  );
+
+  test(
+    'completing an episode in a custom playlist preserves the playlist items',
+    () async {
+      SharedPreferences.setMockInitialValues(preferences(playlist: 'custom'));
+      await audio.playFromLastPosition();
+
+      handler.progress(3600000);
+      handler.playbackState.add(
+        PlaybackState(
+          processingState: AudioProcessingState.completed,
+          playing: false,
+          updatePosition: const Duration(hours: 1),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(audio.playlist!.episodeList, [
+        first.enclosureUrl,
+        paused.enclosureUrl,
+      ]);
+      expect(database.histories, isNotEmpty);
+      expect(database.histories.last.seekValue, 1.0);
+    },
+  );
+
+  test(
+    'pausing listening history stops recording playback history until resumed',
+    () async {
+      await audio.playFromLastPosition();
+      await audio.setPauseHistory(pause: true);
+      expect(audio.pauseHistory, isTrue);
+
+      handler.progress(654321);
+      await audio.pauseAduio();
+      await Future<void>.delayed(Duration.zero);
+      expect(database.histories, isEmpty);
+
+      handler.playbackState.add(
+        PlaybackState(
+          processingState: AudioProcessingState.completed,
+          playing: false,
+          updatePosition: const Duration(hours: 1),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(database.histories, isEmpty);
+
+      // Re-enabling history records subsequent playback events.
+      await audio.setPauseHistory(pause: false);
+      expect(audio.pauseHistory, isFalse);
+      handler.progress(120000);
+      await audio.pauseAduio();
+      await Future<void>.delayed(Duration.zero);
+      expect(database.histories, hasLength(1));
+    },
+  );
 }

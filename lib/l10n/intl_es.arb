@@ -741,5 +741,37 @@
     "placeholders": {
       "version": {}
     }
-  }
+  },
+  "clearAllHistory": "Borrar todo el historial",
+  "@clearAllHistory": {},
+  "clearAllHistoryDes": "Borrar el historial de escucha, suscripciones y búsqueda",
+  "@clearAllHistoryDes": {},
+  "clearPlayHistory": "Borrar historial de escucha",
+  "@clearPlayHistory": {},
+  "clearSubHistory": "Borrar historial de suscripciones",
+  "@clearSubHistory": {},
+  "clearSearchHistory": "Borrar historial de búsqueda",
+  "@clearSearchHistory": {},
+  "pauseHistory": "Pausar historial de escucha",
+  "@pauseHistory": {},
+  "pauseHistoryDes": "Dejar de registrar el nuevo historial de escucha",
+  "@pauseHistoryDes": {},
+  "historyCleared": "Historial borrado",
+  "@historyCleared": {},
+  "clearHistoryConfirm": "Esta acción no se puede deshacer.",
+  "@clearHistoryConfirm": {},
+  "fontSize": "Tamaño de fuente",
+  "@fontSize": {},
+  "fontSizeDes": "Ajustar el tamaño del texto en la aplicación",
+  "@fontSizeDes": {},
+  "iconSize": "Tamaño de iconos",
+  "@iconSize": {},
+  "iconSizeDes": "Ajustar el tamaño de los iconos en la aplicación",
+  "@iconSizeDes": {},
+  "reset": "Restablecer",
+  "@reset": {},
+  "settingsResumeOnHeadphone": "Reanudar al conectar auriculares",
+  "@settingsResumeOnHeadphone": {},
+  "settingsResumeOnHeadphoneDes": "Reanudar la reproducción al volver a conectar los auriculares",
+  "@settingsResumeOnHeadphoneDes": {}
 }

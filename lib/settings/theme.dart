@@ -281,6 +281,115 @@ class ThemeSetting extends StatelessWidget {
                     ),
                   ),
                 ),
+                const Divider(height: 1),
+                Selector<SettingState, double>(
+                  selector: (_, setting) => setting.fontScale,
+                  builder: (_, fontScale, _) {
+                    final percent = (fontScale * 100).round();
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 4,
+                          ),
+                          title: Text(s.fontSize),
+                          subtitle: Text(s.fontSizeDes),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if ((fontScale - 1.0).abs() >= 0.01)
+                                TextButton(
+                                  onPressed: () => settings.setFontScale = 1.0,
+                                  child: Text(s.reset),
+                                ),
+                              Text(
+                                '$percent%',
+                                style: context.textTheme.titleSmall?.copyWith(
+                                  color: context.accentColor,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                          child: Slider(
+                            value: fontScale.clamp(
+                              SettingState.minFontScale,
+                              SettingState.maxFontScale,
+                            ),
+                            min: SettingState.minFontScale,
+                            max: SettingState.maxFontScale,
+                            divisions: 11,
+                            label: '$percent%',
+                            activeColor: context.accentColor,
+                            inactiveColor: context.surfaceContainerHighest,
+                            onChanged: (val) => settings.setFontScale = val,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                Selector<SettingState, double>(
+                  selector: (_, setting) => setting.iconScale,
+                  builder: (_, iconScale, _) {
+                    final percent = (iconScale * 100).round();
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 4,
+                          ),
+                          title: Text(s.iconSize),
+                          subtitle: Text(s.iconSizeDes),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if ((iconScale - 1.0).abs() >= 0.01)
+                                TextButton(
+                                  onPressed: () => settings.setIconScale = 1.0,
+                                  child: Text(s.reset),
+                                ),
+                              Text(
+                                '$percent%',
+                                style: context.textTheme.titleSmall?.copyWith(
+                                  color: context.accentColor,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                          child: Slider(
+                            value: iconScale.clamp(
+                              SettingState.minIconScale,
+                              SettingState.maxIconScale,
+                            ),
+                            min: SettingState.minIconScale,
+                            max: SettingState.maxIconScale,
+                            divisions: 10,
+                            label: '$percent%',
+                            activeColor: context.accentColor,
+                            inactiveColor: context.surfaceContainerHighest,
+                            onChanged: (val) => settings.setIconScale = val,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ],
             ),
           ),

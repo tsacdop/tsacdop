@@ -126,6 +126,71 @@ class _IndexedEpisodeTaskList extends ListBase<EpisodeTask> {
   }
 }
 
+final RegExp _illegalFileNameChars = RegExp(r'[\/\\?*:|"<>]+');
+final RegExp _validAudioExt = RegExp(r'^[a-zA-Z0-9]{1,8}$');
+
+/// Sanitizes a podcast or episode name for safe use as a path segment.
+String sanitizeDownloadPathSegment(String? raw, {String fallback = 'podcast'}) {
+  final cleaned = (raw ?? '')
+      .replaceAll(_illegalFileNameChars, ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return cleaned.isEmpty ? fallback : cleaned;
+}
+
+/// Extracts a clean file extension from an episode enclosure URL, ignoring
+/// query parameters and fragments (e.g. `default.mp3?aid=rss_feed` -> `mp3`).
+String extractDownloadExtension(String enclosureUrl) {
+  final uriPath = Uri.tryParse(enclosureUrl)?.path ?? enclosureUrl;
+  final basename = uriPath.split('/').last;
+  final dotIndex = basename.lastIndexOf('.');
+  if (dotIndex >= 0 && dotIndex < basename.length - 1) {
+    final ext = basename.substring(dotIndex + 1).toLowerCase();
+    if (_validAudioExt.hasMatch(ext)) {
+      return ext;
+    }
+  }
+  return 'mp3';
+}
+
+/// Builds a download file name capped at 100 chars while preserving the
+/// timestamp suffix and file extension.
+String buildDownloadFileName(
+  String? title,
+  String enclosureUrl,
+  String timestampSuffix,
+) {
+  final ext = extractDownloadExtension(enclosureUrl);
+  final suffix = '$timestampSuffix.$ext';
+  final safeTitle = sanitizeDownloadPathSegment(title, fallback: 'episode');
+  final maxTitleLength = 100 - suffix.length;
+  final truncatedTitle = maxTitleLength <= 0
+      ? ''
+      : (safeTitle.length > maxTitleLength
+            ? safeTitle.substring(0, maxTitleLength)
+            : safeTitle);
+  return '$truncatedTitle$suffix';
+}
+
+/// Builds a valid RFC 3986 `file://` URI for a downloaded file, percent-encoding
+/// special characters (such as `%` in `"99% Invisible"`) in both directory and
+/// file name segments.
+String buildDownloadFileUri(String savedDir, String filename) {
+  return Uri.file(path.join(savedDir, filename)).toString();
+}
+
+/// Parses a stored `mediaId` URI, safely handling legacy unencoded `file://`
+/// strings that contain characters like `%` or spaces in directory names.
+Uri? tryParseMediaUri(String? raw) {
+  if (raw == null || raw.isEmpty) return null;
+  final parsed = Uri.tryParse(raw);
+  if (parsed != null) return parsed;
+  if (raw.startsWith('file://')) {
+    return Uri.file(raw.substring(7));
+  }
+  return null;
+}
+
 @pragma('vm:entry-point')
 void downloadCallback(String id, int rawStatus, int progress) {
   final status = DownloadTaskStatus.fromInt(rawStatus);
@@ -230,8 +295,10 @@ class AutoDownloader {
       _finishIfIdle();
       return;
     }
-    var filePath =
-        'file://${path.join(completeTask.first.savedDir, Uri.encodeComponent(completeTask.first.filename!))}';
+    final filePath = buildDownloadFileUri(
+      completeTask.first.savedDir,
+      completeTask.first.filename!,
+    );
     var fileStat = await File(
       path.join(completeTask.first.savedDir, completeTask.first.filename),
     ).stat();
@@ -277,7 +344,10 @@ class AutoDownloader {
           continue;
         }
         final dir = cachedDir ??= await _getDownloadDirectory();
-        var localPath = path.join(dir.path, episode.feedTitle);
+        var localPath = path.join(
+          dir.path,
+          sanitizeDownloadPathSegment(episode.feedTitle),
+        );
         if (createdDirs.add(localPath)) {
           final saveDir = Directory(localPath);
           if (!await saveDir.exists()) {
@@ -285,11 +355,11 @@ class AutoDownloader {
           }
         }
         var datePlus = DateTime.now().microsecondsSinceEpoch.toString();
-        var fileName =
-            '${episode.title!.replaceAll('/', '')}$datePlus.${episode.enclosureUrl.split('/').last.split('.').last}';
-        if (fileName.length > 100) {
-          fileName = fileName.substring(fileName.length - 100);
-        }
+        var fileName = buildDownloadFileName(
+          episode.title,
+          episode.enclosureUrl,
+          datePlus,
+        );
         var taskId = await FlutterDownloader.enqueue(
           fileName: fileName,
           url: episode.enclosureUrl,
@@ -410,8 +480,10 @@ class DownloadState extends ChangeNotifier {
             }
           } else {
             if (episode.enclosureUrl == episode.mediaId) {
-              final filePath =
-                  'file://${path.join(task.savedDir, Uri.encodeComponent(task.filename!))}';
+              final filePath = buildDownloadFileUri(
+                task.savedDir,
+                task.filename!,
+              );
               final saved = await dbHelper.saveMediaId(
                 episode.enclosureUrl,
                 filePath,
@@ -495,8 +567,10 @@ class DownloadState extends ChangeNotifier {
       query: "SELECT * FROM task WHERE task_id = '${episodeTask.taskId}'",
     );
     if (completeTask == null || completeTask.isEmpty) return;
-    final filePath =
-        'file://${path.join(completeTask.first.savedDir, Uri.encodeComponent(completeTask.first.filename!))}';
+    final filePath = buildDownloadFileUri(
+      completeTask.first.savedDir,
+      completeTask.first.filename!,
+    );
     final fileStat = await File(
       path.join(completeTask.first.savedDir, completeTask.first.filename),
     ).stat();
@@ -551,7 +625,7 @@ class DownloadState extends ChangeNotifier {
       final dir = await _getDownloadDirectory();
       var localPath = path.join(
         dir.path,
-        episode.feedTitle?.replaceAll('/', ''),
+        sanitizeDownloadPathSegment(episode.feedTitle),
       );
       final saveDir = Directory(localPath);
       var hasExisted = await saveDir.exists();
@@ -559,11 +633,11 @@ class DownloadState extends ChangeNotifier {
         await saveDir.create();
       }
       var datePlus = DateTime.now().microsecondsSinceEpoch.toString();
-      var fileName =
-          '${episode.title!.replaceAll('/', '')}$datePlus.${episode.enclosureUrl.split('/').last.split('.').last}';
-      if (fileName.length > 100) {
-        fileName = fileName.substring(fileName.length - 100);
-      }
+      var fileName = buildDownloadFileName(
+        episode.title,
+        episode.enclosureUrl,
+        datePlus,
+      );
       var taskId = await FlutterDownloader.enqueue(
         fileName: fileName,
         url: episode.enclosureUrl,
@@ -613,7 +687,7 @@ class DownloadState extends ChangeNotifier {
       final dir = cachedDir ??= await _getDownloadDirectory();
       final localPath = path.join(
         dir.path,
-        episode.feedTitle?.replaceAll('/', ''),
+        sanitizeDownloadPathSegment(episode.feedTitle),
       );
       if (createdDirs.add(localPath)) {
         final saveDir = Directory(localPath);
@@ -622,11 +696,11 @@ class DownloadState extends ChangeNotifier {
         }
       }
       final datePlus = DateTime.now().microsecondsSinceEpoch.toString();
-      var fileName =
-          '${episode.title!.replaceAll('/', '')}$datePlus.${episode.enclosureUrl.split('/').last.split('.').last}';
-      if (fileName.length > 100) {
-        fileName = fileName.substring(fileName.length - 100);
-      }
+      final fileName = buildDownloadFileName(
+        episode.title,
+        episode.enclosureUrl,
+        datePlus,
+      );
       final taskId = await FlutterDownloader.enqueue(
         fileName: fileName,
         url: episode.enclosureUrl,
@@ -700,7 +774,7 @@ class DownloadState extends ChangeNotifier {
     final matching = tasks.where((task) => task.url == episode.enclosureUrl);
     final files = <String>{};
     final stored = await _dbHelper.getRssItemWithUrl(episode.enclosureUrl);
-    final mediaUri = Uri.tryParse(stored?.mediaId ?? '');
+    final mediaUri = tryParseMediaUri(stored?.mediaId);
     if (mediaUri != null && mediaUri.scheme == 'file') {
       files.add(File.fromUri(mediaUri).path);
     }

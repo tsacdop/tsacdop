@@ -368,27 +368,51 @@ class DiscoveryPageState extends State<DiscoveryPage> {
           child: Wrap(
             spacing: 8,
             runSpacing: 6,
-            children: history
-                .map<Widget>(
-                  (e) => ActionChip(
-                    avatar: Icon(
-                      Icons.history,
-                      size: 16,
-                      color: context.onSurfaceVariant,
-                    ),
-                    label: Text(
-                      e,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: context.onSurface),
-                    ),
-                    backgroundColor: context.surfaceContainerHigh,
-                    side: BorderSide.none,
-                    shape: const StadiumBorder(),
-                    onPressed: () => widget.onTap?.call(e),
+            children: [
+              ...history.map<Widget>(
+                (e) => ActionChip(
+                  avatar: Icon(
+                    Icons.history,
+                    size: 16,
+                    color: context.onSurfaceVariant,
                   ),
-                )
-                .toList(),
+                  label: Text(
+                    e,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: context.onSurface),
+                  ),
+                  backgroundColor: context.surfaceContainerHigh,
+                  side: BorderSide.none,
+                  shape: const StadiumBorder(),
+                  onPressed: () => widget.onTap?.call(e),
+                ),
+              ),
+              ActionChip(
+                avatar: Icon(
+                  Icons.delete_outline_rounded,
+                  size: 16,
+                  color: context.onSurfaceVariant,
+                ),
+                label: Text(
+                  context.s.clear,
+                  style: TextStyle(color: context.onSurfaceVariant),
+                ),
+                backgroundColor: context.surfaceContainerLow,
+                side: BorderSide(
+                  color: context.outlineVariant.withValues(alpha: 0.6),
+                ),
+                shape: const StadiumBorder(),
+                onPressed: () async {
+                  await KeyValueStorage(searchHistoryKey).clearList();
+                  if (mounted) {
+                    setState(() {
+                      _historyFuture = _getSearchHistory();
+                    });
+                  }
+                },
+              ),
+            ],
           ),
         );
       }

@@ -537,11 +537,24 @@ void main() {
       ]);
 
       final xmlString = backup.omplBuilder().toXmlString();
-      expect(xmlString, contains('<ompl'));
+      expect(xmlString, contains('<opml version="2.0">'));
+      expect(xmlString, isNot(contains('<ompl')));
       final parsed = PodcastsBackup.parseOPML(xmlString);
       expect(parsed.keys, containsAll(['Home', 'News']));
       expect(parsed['Home']!.single.xmlUrl, 'https://a.example/rss');
       expect(parsed['News']!.single.xmlUrl, 'https://b.example/rss');
+
+      const legacyOpml = '''<?xml version="1.0" encoding="UTF-8"?>
+<ompl version="1.0">
+  <head><title>Tsacdop Feed Groups</title></head>
+  <body>
+    <outline text="Home" title="Home">
+      <outline type="rss" text="Legacy" title="Legacy" xmlUrl="https://legacy.example/feed" />
+    </outline>
+  </body>
+</ompl>''';
+      final legacyParsed = PodcastsBackup.parseOPML(legacyOpml);
+      expect(legacyParsed['Home']!.single.xmlUrl, 'https://legacy.example/feed');
 
       const genericOpml = '''<?xml version="1.0" encoding="UTF-8"?>
 <opml version="1.0">
@@ -552,6 +565,19 @@ void main() {
 </opml>''';
       final genericParsed = PodcastsBackup.parseOPML(genericOpml);
       expect(genericParsed['Home']!.single.xmlUrl, 'https://other.example/feed');
+
+      const titlelessOpml = '''<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head />
+  <body>
+    <outline text="Feed 2" xmlUrl="https://notitle.example/feed" />
+  </body>
+</opml>''';
+      final titlelessParsed = PodcastsBackup.parseOPML(titlelessOpml);
+      expect(
+        titlelessParsed['Home']!.single.xmlUrl,
+        'https://notitle.example/feed',
+      );
     });
 
     test('formateDate returns consistent formatted string', () {

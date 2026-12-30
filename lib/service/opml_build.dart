@@ -26,9 +26,9 @@ class PodcastsBackup {
     var builder = xml.XmlBuilder();
     builder.processing('xml', 'version="1.0" encoding="UTF-8"');
     builder.element(
-      'ompl',
+      'opml',
       nest: () {
-        builder.attribute('version', '1.0');
+        builder.attribute('version', '2.0');
         builder.element(
           'head',
           nest: () {
@@ -70,10 +70,12 @@ class PodcastsBackup {
     final data = <String?, List<OmplOutline>>{};
     final content = xml.XmlDocument.parse(opml);
     final root = content.rootElement;
-    final head = root.getElement('head') ?? content.findAllElements('head').first;
-    final title =
-        (head.getElement('title') ?? head.findElements('title').first)
-            .innerText;
+    final head =
+        root.getElement('head') ??
+        content.findAllElements('head').firstOrNull;
+    final titleElement =
+        head?.getElement('title') ?? head?.findElements('title').firstOrNull;
+    final title = titleElement?.innerText ?? '';
     developer.log(title, name: 'Import OPML');
     final body = root.getElement('body') ?? content.findAllElements('body').first;
     if (title != 'Tsacdop Feed Groups') {

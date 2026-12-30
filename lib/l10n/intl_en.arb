@@ -741,5 +741,37 @@
     "placeholders": {
       "version": {}
     }
-  }
+  },
+  "clearAllHistory": "Clear all history",
+  "@clearAllHistory": {},
+  "clearAllHistoryDes": "Clear listening, subscription, and search history",
+  "@clearAllHistoryDes": {},
+  "clearPlayHistory": "Clear listening history",
+  "@clearPlayHistory": {},
+  "clearSubHistory": "Clear subscription history",
+  "@clearSubHistory": {},
+  "clearSearchHistory": "Clear search history",
+  "@clearSearchHistory": {},
+  "pauseHistory": "Pause listening history",
+  "@pauseHistory": {},
+  "pauseHistoryDes": "Stop recording new listening history",
+  "@pauseHistoryDes": {},
+  "historyCleared": "History cleared",
+  "@historyCleared": {},
+  "clearHistoryConfirm": "This action cannot be undone.",
+  "@clearHistoryConfirm": {},
+  "fontSize": "Font size",
+  "@fontSize": {},
+  "fontSizeDes": "Adjust text size across the app",
+  "@fontSizeDes": {},
+  "iconSize": "Icon size",
+  "@iconSize": {},
+  "iconSizeDes": "Adjust icon size across the app",
+  "@iconSizeDes": {},
+  "reset": "Reset",
+  "@reset": {},
+  "settingsResumeOnHeadphone": "Resume on headphone connect",
+  "@settingsResumeOnHeadphone": {},
+  "settingsResumeOnHeadphoneDes": "Resume playback when headphones are reconnected after being unplugged",
+  "@settingsResumeOnHeadphoneDes": {}
 }

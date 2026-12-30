@@ -56,6 +56,10 @@ const String playerStateKey = 'playerStateKey';
 const String openPlaylistDefaultKey = 'openPlaylistDefaultKey';
 const String openAllPodcastDefaultKey = 'openAllPodcastDefaultKey';
 const String useWallpapterThemeKey = 'useWallpaperThemeKet';
+const String pauseHistoryKey = 'pauseHistoryKey';
+const String fontScaleKey = 'fontScaleKey';
+const String iconScaleKey = 'iconScaleKey';
+const String resumeOnHeadphoneKey = 'resumeOnHeadphoneKey';
 
 class _StringCacheEntry<T> {
   final SharedPreferences prefs;
@@ -240,7 +244,7 @@ class KeyValueStorage {
 
   Future<bool> saveStringList(List<String?> playList) async {
     final prefs = await SharedPreferences.getInstance();
-    final list = playList as List<String>;
+    final list = playList.whereType<String>().toList(growable: false);
     if (_stringListsEqual(prefs.getStringList(key), list)) return true;
     return prefs.setStringList(key, list);
   }
@@ -394,6 +398,6 @@ class KeyValueStorage {
   }
 
   Future<void> clearList() async {
-    await saveStringList([]);
+    await saveStringList(const <String>[]);
   }
 }

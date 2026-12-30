@@ -8,6 +8,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tsacdop/local_storage/key_value_storage.dart';
 import 'package:tsacdop/local_storage/sqflite_localpodcast.dart';
+import 'package:tsacdop/state/audio_state.dart';
 import 'package:tsacdop/state/download_state.dart';
 import 'package:tsacdop/type/episode_task.dart';
 import 'package:tsacdop/type/episodebrief.dart';
@@ -425,6 +426,59 @@ void main() {
         episode.enclosureUrl,
       );
       expect(await file.exists(), isFalse);
+    },
+  );
+
+  test(
+    'encodes percent signs in feed folder names and strips query strings from extensions',
+    () async {
+      const ninetyNineUrl =
+          'https://dts.podtrac.com/redirect.mp3/stitcher.simplecastaudio.com/'
+          '3bb687b0-04af-4257-90f1-39eef4e631b6/episodes/'
+          'a0f0cdbf-a21f-43e5-954b-d310872e1e41/audio/128/default.mp3'
+          '?aid=rss_feed&awCollectionId=3bb687b0-04af-4257-90f1-39eef4e631b6'
+          '&awEpisodeId=a0f0cdbf-a21f-43e5-954b-d310872e1e41&feed=BqbsxVfO';
+      const ninetyNineEpisode = EpisodeBrief(
+        '443: The Accidental Room (99% Invisible)',
+        ninetyNineUrl,
+        100,
+        1000,
+        '99% Invisible',
+        null,
+        0,
+        0,
+        '',
+        0,
+      );
+      database.episodes[ninetyNineUrl] = ninetyNineEpisode;
+      completeAutoImmediately = true;
+      final autoDownloader = AutoDownloader(dbHelper: database);
+      autoDownloader.bindBackgroundIsolate();
+
+      await autoDownloader
+          .startTask([ninetyNineEpisode])
+          .timeout(const Duration(seconds: 5));
+
+      final savedMediaId = database.episodes[ninetyNineUrl]!.mediaId!;
+      expect(savedMediaId, startsWith('file://'));
+      expect(savedMediaId, contains('99%25%20Invisible'));
+      expect(savedMediaId, endsWith('.mp3'));
+      expect(savedMediaId, isNot(contains('?')));
+
+      final parsedUri = CustomAudioHandler.parseMediaUri(savedMediaId);
+      expect(parsedUri.scheme, 'file');
+      expect(await File.fromUri(parsedUri).exists(), isTrue);
+
+      // Legacy unencoded file:// URIs containing `%` also parse cleanly.
+      final legacyRaw =
+          'file://${directory.path}/99% Invisible/legacy episode.mp3';
+      final legacyParsed = CustomAudioHandler.parseMediaUri(legacyRaw);
+      expect(legacyParsed.scheme, 'file');
+      expect(
+        File.fromUri(legacyParsed).path,
+        '${directory.path}/99% Invisible/legacy episode.mp3',
+      );
+      expect(tryParseMediaUri(legacyRaw), legacyParsed);
     },
   );
 }

@@ -66,7 +66,7 @@ class RssItem {
       //  categories: element.findElements("category").map((element) {
       //    return RssCategory.parse(element);
       //  }).toList(),
-      //  guid: findElementOrNull(element, "guid")?.innerText,
+      guid: findElementOrNull(element, "guid")?.innerText.trim(),
       pubDate: findElementOrNull(element, "pubDate")?.innerText,
       author: findElementOrNull(element, "author")?.innerText,
       // comments: findElementOrNull(element, "comments")?.innerText,

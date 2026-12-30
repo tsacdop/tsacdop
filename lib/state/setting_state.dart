@@ -97,6 +97,13 @@ class SettingState extends ChangeNotifier {
     openAllPodcastDefaultKey,
   );
   final _useWallpaperThemeStorage = KeyValueStorage(useWallpapterThemeKey);
+  final _fontScaleStorage = KeyValueStorage(fontScaleKey);
+  final _iconScaleStorage = KeyValueStorage(iconScaleKey);
+
+  static const double minFontScale = 0.85;
+  static const double maxFontScale = 1.40;
+  static const double minIconScale = 0.85;
+  static const double maxIconScale = 1.35;
 
   static final RegExp _rgbHexPattern = RegExp(r'^[0-9a-fA-F]{6}$');
   static final RegExp _argbHexPattern = RegExp(r'^[0-9a-fA-F]{8}$');
@@ -216,6 +223,7 @@ class SettingState extends ChangeNotifier {
     ColorScheme rawScheme, {
     required bool isRealDark,
     bool preserveDynamicSurfaces = false,
+    double iconScale = 1.0,
   }) {
     final scheme = preserveDynamicSurfaces
         ? (isRealDark && rawScheme.brightness == Brightness.dark
@@ -253,7 +261,10 @@ class SettingState extends ChangeNotifier {
       primaryColorLight: scheme.surfaceContainerLowest,
       primaryColorDark: scheme.surfaceContainerHighest,
       textTheme: textTheme,
-      iconTheme: IconThemeData(color: scheme.onSurface),
+      iconTheme: IconThemeData(
+        color: scheme.onSurface,
+        size: 24.0 * iconScale,
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: scheme.surface,
         foregroundColor: scheme.onSurface,
@@ -261,8 +272,14 @@ class SettingState extends ChangeNotifier {
         elevation: 0,
         scrolledUnderElevation: 0,
         titleTextStyle: textTheme.titleLarge?.copyWith(color: scheme.onSurface),
-        iconTheme: IconThemeData(color: scheme.onSurface),
-        actionsIconTheme: IconThemeData(color: scheme.onSurface),
+        iconTheme: IconThemeData(
+          color: scheme.onSurface,
+          size: 24.0 * iconScale,
+        ),
+        actionsIconTheme: IconThemeData(
+          color: scheme.onSurface,
+          size: 24.0 * iconScale,
+        ),
         systemOverlayStyle: overlayStyle,
       ),
       tabBarTheme: TabBarThemeData(
@@ -397,9 +414,11 @@ class SettingState extends ChangeNotifier {
   Future<void>? _secondaryInit;
   ThemeData? _cachedLightTheme;
   Color? _cachedLightAccent;
+  double? _cachedLightIconScale;
   ThemeData? _cachedDarkTheme;
   Color? _cachedDarkAccent;
   bool? _cachedRealDark;
+  double? _cachedDarkIconScale;
 
   Future initData() async {
     await Future.wait([
@@ -417,6 +436,7 @@ class SettingState extends ChangeNotifier {
       _getRealDark(),
       _getUseWallpaperTheme(),
       _getOpenPlaylistDefault(),
+      _getDisplayScales(),
     ]);
   }
 
@@ -477,14 +497,18 @@ class SettingState extends ChangeNotifier {
 
   ThemeData get lightTheme {
     final accent = _accentSetColor ?? Colors.teal[500]!;
-    if (_cachedLightTheme != null && _cachedLightAccent == accent) {
+    if (_cachedLightTheme != null &&
+        _cachedLightAccent == accent &&
+        _cachedLightIconScale == _iconScale) {
       return _cachedLightTheme!;
     }
     final built = buildThemeFromScheme(
       _colors(Brightness.light, accent),
       isRealDark: false,
+      iconScale: _iconScale,
     );
     _cachedLightAccent = accent;
+    _cachedLightIconScale = _iconScale;
     _cachedLightTheme = built;
     return built;
   }
@@ -494,15 +518,18 @@ class SettingState extends ChangeNotifier {
     final isRealDark = _realDark ?? false;
     if (_cachedDarkTheme != null &&
         _cachedDarkAccent == accent &&
-        _cachedRealDark == isRealDark) {
+        _cachedRealDark == isRealDark &&
+        _cachedDarkIconScale == _iconScale) {
       return _cachedDarkTheme!;
     }
     final built = buildThemeFromScheme(
       _colors(Brightness.dark, accent),
       isRealDark: isRealDark,
+      iconScale: _iconScale,
     );
     _cachedDarkAccent = accent;
     _cachedRealDark = isRealDark;
+    _cachedDarkIconScale = _iconScale;
     _cachedDarkTheme = built;
     return built;
   }
@@ -683,6 +710,49 @@ class SettingState extends ChangeNotifier {
     _showNotesFontIndex = index;
     notifyListeners();
     _saveShowNotesFonts();
+  }
+
+  double _fontScale = 1.0;
+  double get fontScale => _fontScale;
+  set setFontScale(double value) {
+    final clamped = value.clamp(minFontScale, maxFontScale);
+    if ((_fontScale - clamped).abs() < 0.001) return;
+    _fontScale = clamped;
+    notifyListeners();
+    _saveFontScale();
+  }
+
+  double _iconScale = 1.0;
+  double get iconScale => _iconScale;
+  set setIconScale(double value) {
+    final clamped = value.clamp(minIconScale, maxIconScale);
+    if ((_iconScale - clamped).abs() < 0.001) return;
+    _iconScale = clamped;
+    notifyListeners();
+    _saveIconScale();
+  }
+
+  Future<void> _getDisplayScales() async {
+    final results = await Future.wait<double?>([
+      _fontScaleStorage.getDouble(defaultValue: 1.0),
+      _iconScaleStorage.getDouble(defaultValue: 1.0),
+    ]);
+    final loadedFont = results[0] ?? 1.0;
+    final loadedIcon = results[1] ?? 1.0;
+    _fontScale = loadedFont <= 0
+        ? 1.0
+        : loadedFont.clamp(minFontScale, maxFontScale);
+    _iconScale = loadedIcon <= 0
+        ? 1.0
+        : loadedIcon.clamp(minIconScale, maxIconScale);
+  }
+
+  Future<void> _saveFontScale() async {
+    await _fontScaleStorage.saveDouble(_fontScale);
+  }
+
+  Future<void> _saveIconScale() async {
+    await _iconScaleStorage.saveDouble(_iconScale);
   }
 
   Future _getTheme() async {

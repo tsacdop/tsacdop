@@ -78,10 +78,12 @@ ColorScheme _toFlutterColorScheme(material_ui.ColorScheme scheme) {
 
 material_ui.ColorScheme? _cachedLightDynamicSource;
 ThemeData? _cachedLightBaseTheme;
+double? _cachedLightDynamicIconScale;
 ThemeData? _cachedLightResolvedTheme;
 material_ui.ColorScheme? _cachedDarkDynamicSource;
 ThemeData? _cachedDarkBaseTheme;
 bool? _cachedDarkRealDark;
+double? _cachedDarkDynamicIconScale;
 ThemeData? _cachedDarkResolvedTheme;
 
 ThemeData _resolveDynamicTheme(
@@ -90,38 +92,45 @@ ThemeData _resolveDynamicTheme(
   required bool useWallpaperTheme,
   required bool isDark,
   bool isRealDark = false,
+  double iconScale = 1.0,
 }) {
   if (!useWallpaperTheme || dynamicScheme == null) return baseTheme;
   if (isDark) {
     if (_cachedDarkResolvedTheme != null &&
         identical(_cachedDarkBaseTheme, baseTheme) &&
         _cachedDarkDynamicSource == dynamicScheme &&
-        _cachedDarkRealDark == isRealDark) {
+        _cachedDarkRealDark == isRealDark &&
+        _cachedDarkDynamicIconScale == iconScale) {
       return _cachedDarkResolvedTheme!;
     }
     final resolved = SettingState.buildThemeFromScheme(
       _toFlutterColorScheme(dynamicScheme),
       isRealDark: isRealDark,
       preserveDynamicSurfaces: true,
+      iconScale: iconScale,
     );
     _cachedDarkBaseTheme = baseTheme;
     _cachedDarkDynamicSource = dynamicScheme;
     _cachedDarkRealDark = isRealDark;
+    _cachedDarkDynamicIconScale = iconScale;
     _cachedDarkResolvedTheme = resolved;
     return resolved;
   } else {
     if (_cachedLightResolvedTheme != null &&
         identical(_cachedLightBaseTheme, baseTheme) &&
-        _cachedLightDynamicSource == dynamicScheme) {
+        _cachedLightDynamicSource == dynamicScheme &&
+        _cachedLightDynamicIconScale == iconScale) {
       return _cachedLightResolvedTheme!;
     }
     final resolved = SettingState.buildThemeFromScheme(
       _toFlutterColorScheme(dynamicScheme),
       isRealDark: false,
       preserveDynamicSurfaces: true,
+      iconScale: iconScale,
     );
     _cachedLightBaseTheme = baseTheme;
     _cachedLightDynamicSource = dynamicScheme;
+    _cachedLightDynamicIconScale = iconScale;
     _cachedLightResolvedTheme = resolved;
     return resolved;
   }
@@ -176,6 +185,8 @@ class MyApp extends StatelessWidget {
         bool useWallpaperTheme,
         bool realDark,
         Locale? locale,
+        double fontScale,
+        double iconScale,
       })
     >(
       selector: (_, setting) => (
@@ -185,6 +196,8 @@ class MyApp extends StatelessWidget {
         useWallpaperTheme: setting.useWallpaperTheme ?? false,
         realDark: setting.realDark ?? false,
         locale: setting.locale,
+        fontScale: setting.fontScale,
+        iconScale: setting.iconScale,
       ),
       builder: (_, data, child) {
         return FeatureDiscovery(
@@ -195,6 +208,7 @@ class MyApp extends StatelessWidget {
                 lightDynamic,
                 useWallpaperTheme: data.useWallpaperTheme,
                 isDark: false,
+                iconScale: data.iconScale,
               );
               final darkTheme = _resolveDynamicTheme(
                 data.darkTheme,
@@ -202,6 +216,7 @@ class MyApp extends StatelessWidget {
                 useWallpaperTheme: data.useWallpaperTheme,
                 isDark: true,
                 isRealDark: data.realDark,
+                iconScale: data.iconScale,
               );
               final setting = context.read<SettingState>();
               return MaterialApp(
@@ -211,6 +226,18 @@ class MyApp extends StatelessWidget {
                 theme: lightTheme,
                 darkTheme: darkTheme,
                 locale: data.locale,
+                builder: (context, appChild) {
+                  final mediaQuery = MediaQuery.of(context);
+                  final effectiveScaler = data.fontScale == 1.0
+                      ? mediaQuery.textScaler
+                      : TextScaler.linear(
+                          mediaQuery.textScaler.scale(1.0) * data.fontScale,
+                        );
+                  return MediaQuery(
+                    data: mediaQuery.copyWith(textScaler: effectiveScaler),
+                    child: appChild ?? const SizedBox.shrink(),
+                  );
+                },
                 localizationsDelegates: const [
                   S.delegate,
                   GlobalMaterialLocalizations.delegate,

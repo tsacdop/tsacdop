@@ -35,21 +35,25 @@ class MyHomePageDelegate extends SearchDelegate<int?> {
   final String? searchFieldLabel;
   MyHomePageDelegate({this.searchFieldLabel})
     : super(searchFieldLabel: searchFieldLabel);
-  var _searchEngine;
-  static Future _getRss(String url) async {
+  SearchEngine _searchEngine = SearchEngine.podcastIndex;
+  static Future<RssFeed> _getRss(String url) async {
     try {
       final options = BaseOptions(
         connectTimeout: const Duration(seconds: 30),
         receiveTimeout: const Duration(seconds: 90),
       );
-      final response = await Dio(options).get(url);
-      return RssFeed.parse(response.data);
+      final response = await Dio(options).get<String>(
+        url,
+        options: Options(responseType: ResponseType.plain),
+      );
+      final raw = (response.data ?? '').replaceFirst('\uFEFF', '');
+      return RssFeed.parse(raw);
     } catch (e) {
       rethrow;
     }
   }
 
-  RegExp rssExp = RegExp(r'^(https?):\/\/(.*)');
+  RegExp rssExp = RegExp(r'^https?:\/\/\S+', caseSensitive: false);
 
   Widget _invalidRss(BuildContext context) => Center(
     child: Padding(
@@ -129,8 +133,15 @@ class MyHomePageDelegate extends SearchDelegate<int?> {
           },
         ),
       _SearchPopupMenu(
+        onInitialized: (searchEngine) {
+          if (searchEngine != null) {
+            _searchEngine = searchEngine;
+          }
+        },
         onSelected: (searchEngine) {
-          _searchEngine = searchEngine;
+          if (searchEngine != null) {
+            _searchEngine = searchEngine;
+          }
           showSuggestions(context);
           if (query != '') {
             showResults(context);
@@ -142,22 +153,24 @@ class MyHomePageDelegate extends SearchDelegate<int?> {
 
   @override
   Widget buildResults(BuildContext context) {
-    if (query.isEmpty) {
+    final trimmedQuery = query.trim();
+    if (trimmedQuery.isEmpty) {
       return DiscoveryPage(
         onTap: (history) {
           query = history!;
           showResults(context);
         },
       );
-    } else if (rssExp.stringMatch(query) != null) {
+    } else if (rssExp.stringMatch(trimmedQuery) != null) {
+      final matchedUrl = rssExp.stringMatch(trimmedQuery)!;
       return FutureBuilder<dynamic>(
-        future: _getRss(rssExp.stringMatch(query)!),
+        future: _getRss(matchedUrl),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return _invalidRss(context);
           } else if (snapshot.hasData) {
             return RssResult(
-              url: rssExp.stringMatch(query),
+              url: matchedUrl,
               rssFeed: snapshot.data,
             );
           } else {
@@ -174,11 +187,9 @@ class MyHomePageDelegate extends SearchDelegate<int?> {
     } else {
       switch (_searchEngine) {
         case SearchEngine.listenNotes:
-          return _ListenNotesSearch(query: query);
+          return _ListenNotesSearch(query: trimmedQuery);
         case SearchEngine.podcastIndex:
-          return _PodcastIndexSearch(query: query);
-        default:
-          return Center();
+          return _PodcastIndexSearch(query: trimmedQuery);
       }
     }
   }
@@ -418,8 +429,9 @@ class _RssResultState extends State<RssResult> {
 }
 
 class _SearchPopupMenu extends StatefulWidget {
+  final ValueChanged<SearchEngine?>? onInitialized;
   final ValueChanged<SearchEngine?>? onSelected;
-  const _SearchPopupMenu({this.onSelected});
+  const _SearchPopupMenu({this.onInitialized, this.onSelected});
 
   @override
   __SearchPopupMenuState createState() => __SearchPopupMenuState();
@@ -489,7 +501,7 @@ class __SearchPopupMenuState extends State<_SearchPopupMenu> {
     if (!mounted) return;
     final resolvedIndex = index.clamp(0, SearchEngine.values.length - 1);
     setState(() => _searchEngine = SearchEngine.values[resolvedIndex]);
-    widget.onSelected?.call(_searchEngine);
+    widget.onInitialized?.call(_searchEngine);
   }
 }
 

@@ -741,5 +741,37 @@
     "placeholders": {
       "version": {}
     }
-  }
+  },
+  "clearAllHistory": "Effacer tout l'historique",
+  "@clearAllHistory": {},
+  "clearAllHistoryDes": "Effacer l'historique d'écoute, d'abonnement et de recherche",
+  "@clearAllHistoryDes": {},
+  "clearPlayHistory": "Effacer l'historique d'écoute",
+  "@clearPlayHistory": {},
+  "clearSubHistory": "Effacer l'historique d'abonnement",
+  "@clearSubHistory": {},
+  "clearSearchHistory": "Effacer l'historique de recherche",
+  "@clearSearchHistory": {},
+  "pauseHistory": "Mettre en pause l'historique d'écoute",
+  "@pauseHistory": {},
+  "pauseHistoryDes": "Ne plus enregistrer l'historique d'écoute",
+  "@pauseHistoryDes": {},
+  "historyCleared": "Historique effacé",
+  "@historyCleared": {},
+  "clearHistoryConfirm": "Cette action est irréversible.",
+  "@clearHistoryConfirm": {},
+  "fontSize": "Taille de la police",
+  "@fontSize": {},
+  "fontSizeDes": "Ajuster la taille du texte dans l'application",
+  "@fontSizeDes": {},
+  "iconSize": "Taille des icônes",
+  "@iconSize": {},
+  "iconSizeDes": "Ajuster la taille des icônes dans l'application",
+  "@iconSizeDes": {},
+  "reset": "Réinitialiser",
+  "@reset": {},
+  "settingsResumeOnHeadphone": "Reprendre à la reconnexion du casque",
+  "@settingsResumeOnHeadphone": {},
+  "settingsResumeOnHeadphoneDes": "Reprendre la lecture lorsque les écouteurs sont rebranchés",
+  "@settingsResumeOnHeadphoneDes": {}
 }
