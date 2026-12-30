@@ -7,10 +7,10 @@ import 'package:focused_menu/modals.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:line_icons/line_icons.dart';
 import 'package:provider/provider.dart';
-import 'package:tuple/tuple.dart';
 
 import '../episodes/episode_detail.dart';
 import '../home/audioplayer.dart';
+import '../home/resume_playback.dart';
 import '../local_storage/key_value_storage.dart';
 import '../local_storage/sqflite_localpodcast.dart';
 import '../podcasts/podcast_detail.dart';
@@ -840,6 +840,11 @@ class _EpisodeGridItemState extends State<_EpisodeGridItem> {
 
     return OpenContainerWrapper(
       avatarSize: _avatarSizeForLayout(context),
+      flightStartOffset: switch (widget.layout ?? Layout.three) {
+        Layout.three => const Offset(8, 8),
+        Layout.two => const Offset(10, 10),
+        Layout.one => null,
+      },
       episode: episode,
       cardColor: widget.cardColor,
       tappable: false,
@@ -1108,6 +1113,7 @@ class OpenContainerWrapper extends StatelessWidget {
     this.episode,
     this.playerRunning,
     this.avatarSize,
+    this.flightStartOffset,
     this.cardColor,
     this.tappable = true,
   });
@@ -1116,45 +1122,60 @@ class OpenContainerWrapper extends StatelessWidget {
   final EpisodeBrief? episode;
   final bool? playerRunning;
   final double? avatarSize;
+  final Offset? flightStartOffset;
   final Color? cardColor;
   final bool tappable;
 
   @override
   Widget build(BuildContext context) {
     final resolvedCardColor = cardColor ?? context.primaryColor;
-    return Selector<AudioPlayerNotifier, Tuple2<bool, PlayerHeight?>>(
-      selector: (_, audio) => Tuple2(audio.playerRunning, audio.playerHeight),
-      builder: (_, data, _) => OpenContainer(
-        playerRunning: data.item1,
-        playerHeight: kMinPlayerHeight[data.item2!.index],
-        flightWidget: CircleAvatar(
-          backgroundImage: resizedEpisodeAvatar(
-            episode!,
-            avatarSize ?? 32,
-            context,
-          ),
-        ),
-        flightWidgetSize: avatarSize,
-        transitionDuration: const Duration(milliseconds: 400),
-        beginColor: resolvedCardColor,
-        endColor: context.background,
-        closedColor: Colors.transparent,
-        openColor: context.background,
-        openElevation: 0,
-        closedElevation: 0,
-        openShape: const RoundedRectangleBorder(
-          borderRadius: _kCardBorderRadius,
-        ),
-        closedShape: const RoundedRectangleBorder(
-          borderRadius: _kCardBorderRadius,
-        ),
-        transitionType: ContainerTransitionType.fadeThrough,
-        openBuilder: (context, _, boo) {
-          return EpisodeDetail(episodeItem: episode, hide: boo);
-        },
-        tappable: tappable,
-        closedBuilder: closedBuilder!,
+    return Selector<
+      AudioPlayerNotifier,
+      ({bool running, PlayerHeight? height, bool canResume})
+    >(
+      selector: (_, audio) => (
+        running: audio.playerRunning,
+        height: audio.playerHeight,
+        canResume: audio.canResume,
       ),
+      builder: (_, data, _) {
+        final playerBarHeight = data.running
+            ? kMinPlayerHeight[(data.height ?? PlayerHeight.short).index]
+                  as double
+            : (data.canResume ? resumePlaybackHeight(context) : 0.0);
+        return OpenContainer(
+          playerRunning: playerBarHeight > 0,
+          playerHeight: playerBarHeight,
+          flightWidget: CircleAvatar(
+            backgroundImage: resizedEpisodeAvatar(
+              episode!,
+              avatarSize ?? 32,
+              context,
+            ),
+          ),
+          flightWidgetSize: avatarSize,
+          flightStartOffset: flightStartOffset,
+          transitionDuration: const Duration(milliseconds: 400),
+          beginColor: resolvedCardColor,
+          endColor: context.background,
+          closedColor: Colors.transparent,
+          openColor: context.background,
+          openElevation: 0,
+          closedElevation: 0,
+          openShape: const RoundedRectangleBorder(
+            borderRadius: _kCardBorderRadius,
+          ),
+          closedShape: const RoundedRectangleBorder(
+            borderRadius: _kCardBorderRadius,
+          ),
+          transitionType: ContainerTransitionType.fadeThrough,
+          openBuilder: (context, _, boo) {
+            return EpisodeDetail(episodeItem: episode, hide: boo);
+          },
+          tappable: tappable,
+          closedBuilder: closedBuilder!,
+        );
+      },
     );
   }
 }

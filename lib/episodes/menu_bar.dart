@@ -104,7 +104,10 @@ class MenuBarState extends State<MenuBar> {
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       if (hideAvatar)
-                        const SizedBox(width: 8)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 14, right: 6),
+                          child: SizedBox(width: 32, height: 32),
+                        )
                       else
                         Hero(
                           tag: episode.enclosureUrl + (widget.heroTag ?? ''),

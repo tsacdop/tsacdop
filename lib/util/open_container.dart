@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
-import 'extension_helper.dart';
-
 typedef OpenContainerBuilder = Widget Function(
   BuildContext context,
   VoidCallback action,
@@ -28,6 +26,7 @@ class OpenContainer extends StatefulWidget {
     required this.openBuilder,
     this.flightWidget,
     this.flightWidgetSize,
+    this.flightStartOffset,
     this.playerRunning,
     this.playerHeight,
     this.tappable = true,
@@ -40,6 +39,7 @@ class OpenContainer extends StatefulWidget {
   final Color closedColor;
   final Widget? flightWidget;
   final double? flightWidgetSize;
+  final Offset? flightStartOffset;
   final bool? playerRunning;
   final double? playerHeight;
 
@@ -91,6 +91,7 @@ class _OpenContainerState extends State<OpenContainer> {
         transitionType: widget.transitionType,
         flightWidget: widget.flightWidget,
         flightWidgetSize: widget.flightWidgetSize,
+        flightStartOffset: widget.flightStartOffset,
         playerRunning: widget.playerRunning,
         playerHeight: widget.playerHeight,
       ),
@@ -190,6 +191,7 @@ class _OpenContainerRoute extends ModalRoute<void> {
     required this.transitionType,
     this.flightWidget,
     this.flightWidgetSize,
+    this.flightStartOffset,
     this.playerRunning,
     this.playerHeight,
   }) : _elevationTween = Tween<double>(
@@ -209,6 +211,7 @@ class _OpenContainerRoute extends ModalRoute<void> {
 
   final Widget? flightWidget;
   final double? flightWidgetSize;
+  final Offset? flightStartOffset;
   final bool? playerRunning;
   final double? playerHeight;
   static _FlippableTweenSequence<Color?>? _getColorTween({
@@ -531,19 +534,33 @@ class _OpenContainerRoute extends ModalRoute<void> {
           assert(openOpacityTween != null);
 
           final rect = _rectTween.evaluate(curvedAnimation)!;
+          final startOffset =
+              flightStartOffset ??
+              Offset(
+                10,
+                (_rectTween.begin!.height - (flightWidgetSize ?? 32)) > 40
+                    ? 10
+                    : (_rectTween.begin!.height - (flightWidgetSize ?? 32)) / 2,
+              );
           _positionTween.begin = Offset(
-            _rectTween.begin!.left + 10,
-            _rectTween.begin!.top + 10,
+            _rectTween.begin!.left + startOffset.dx,
+            _rectTween.begin!.top + startOffset.dy,
           );
+          final screenHeight = MediaQuery.sizeOf(context).height;
+          final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+          final hasPlayerBar =
+              (playerRunning ?? false) && (playerHeight ?? 0) > 0;
+          final activePlayerHeight = hasPlayerBar ? playerHeight! : 0.0;
+          final totalBottomBarHeight = hasPlayerBar
+              ? activePlayerHeight + bottomInset
+              : 0.0;
           _positionTween.end = Offset(
-            10,
-            playerRunning!
-                ? MediaQuery.of(context).size.height - 40 - playerHeight!
-                : MediaQuery.of(context).size.height - 40,
+            14.0,
+            screenHeight - bottomInset - activePlayerHeight - 44.0,
           );
 
           _avatarScaleTween.begin = flightWidgetSize;
-          _avatarScaleTween.end = 30;
+          _avatarScaleTween.end = 32.0;
           return SizedBox.expand(
             child: Stack(
               children: <Widget>[
@@ -556,8 +573,8 @@ class _OpenContainerRoute extends ModalRoute<void> {
                         width: rect.width,
                         height:
                             rect.height *
-                            (playerRunning!
-                                ? (1 - playerHeight! / context.height)
+                            (hasPlayerBar
+                                ? (1 - totalBottomBarHeight / screenHeight)
                                 : 1),
                         child: Material(
                           clipBehavior: Clip.antiAlias,
