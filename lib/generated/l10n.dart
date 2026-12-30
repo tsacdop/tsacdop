@@ -116,10 +116,10 @@ class S {
     return Intl.message('All', name: 'all', desc: '', args: []);
   }
 
-  /// `Auto download`
+  /// `Auto-download new episodes`
   String get autoDownload {
     return Intl.message(
-      'Auto download',
+      'Auto-download new episodes',
       name: 'autoDownload',
       desc: '',
       args: [],
@@ -1682,10 +1682,10 @@ class S {
     );
   }
 
-  /// `Audio cache max size`
+  /// `Max cache size for streaming audio`
   String get settingsAudioCacheDes {
     return Intl.message(
-      'Audio cache max size',
+      'Max cache size for streaming audio',
       name: 'settingsAudioCacheDes',
       desc: '',
       args: [],

@@ -106,7 +106,7 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "addSomeGroups": MessageLookupByLibrary.simpleMessage("Liste eklel"),
     "all": MessageLookupByLibrary.simpleMessage("Hepsi"),
-    "autoDownload": MessageLookupByLibrary.simpleMessage("Otomatik indirme"),
+    "autoDownload": MessageLookupByLibrary.simpleMessage("Yeni bölümleri otomatik indir"),
     "back": MessageLookupByLibrary.simpleMessage("Geri"),
     "boostVolume": MessageLookupByLibrary.simpleMessage("Sesi yükselt"),
     "buffering": MessageLookupByLibrary.simpleMessage("Yükleniyor"),
@@ -417,9 +417,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Renkler ve temalar",
     ),
     "settingsAudioCache": MessageLookupByLibrary.simpleMessage("Audio cache"),
-    "settingsAudioCacheDes": MessageLookupByLibrary.simpleMessage(
-      "Maksimum audio cache boyutu",
-    ),
+    "settingsAudioCacheDes": MessageLookupByLibrary.simpleMessage("Çevrimiçi ses akışı için maksimum önbellek boyutu"),
     "settingsAutoDelete": MessageLookupByLibrary.simpleMessage(
       "İndirilenleri otomatik sil",
     ),

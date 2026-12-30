@@ -107,7 +107,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Добавить несколько групп",
     ),
     "all": MessageLookupByLibrary.simpleMessage("Все"),
-    "autoDownload": MessageLookupByLibrary.simpleMessage("Автозагрузка"),
+    "autoDownload": MessageLookupByLibrary.simpleMessage("Автозагрузка новых выпусков"),
     "back": MessageLookupByLibrary.simpleMessage("Назад"),
     "boostVolume": MessageLookupByLibrary.simpleMessage("Усиление громкости"),
     "buffering": MessageLookupByLibrary.simpleMessage("Буферизация"),
@@ -428,9 +428,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Цвета и темы",
     ),
     "settingsAudioCache": MessageLookupByLibrary.simpleMessage("Аудиокэш"),
-    "settingsAudioCacheDes": MessageLookupByLibrary.simpleMessage(
-      "Максимальный размер аудиокэша",
-    ),
+    "settingsAudioCacheDes": MessageLookupByLibrary.simpleMessage("Максимальный размер кэша для потокового аудио"),
     "settingsAutoDelete": MessageLookupByLibrary.simpleMessage(
       "Автоудаление загрузок через",
     ),

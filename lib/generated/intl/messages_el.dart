@@ -107,7 +107,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Πρόσθεσε μερικές ομάδες",
     ),
     "all": MessageLookupByLibrary.simpleMessage("Όλα"),
-    "autoDownload": MessageLookupByLibrary.simpleMessage("Αυτόματη λήψη"),
+    "autoDownload": MessageLookupByLibrary.simpleMessage("Αυτόματη λήψη νέων επεισοδίων"),
     "back": MessageLookupByLibrary.simpleMessage("Πίσω"),
     "boostVolume": MessageLookupByLibrary.simpleMessage("Ενίσχυση έντασης"),
     "buffering": MessageLookupByLibrary.simpleMessage("Φόρτωση"),
@@ -438,9 +438,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "settingsAudioCache": MessageLookupByLibrary.simpleMessage(
       "Προσωρινή μνήμη ήχου",
     ),
-    "settingsAudioCacheDes": MessageLookupByLibrary.simpleMessage(
-      "Μέγιστο μέγεθος προσωρινής μνήμης ήχου",
-    ),
+    "settingsAudioCacheDes": MessageLookupByLibrary.simpleMessage("Μέγιστο μέγεθος προσωρινής μνήμης για ροή ήχου"),
     "settingsAutoDelete": MessageLookupByLibrary.simpleMessage(
       "Αυτόματη διαγραφή λήψεων μετά από",
     ),

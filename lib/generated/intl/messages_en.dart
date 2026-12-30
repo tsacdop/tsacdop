@@ -105,7 +105,7 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "addSomeGroups": MessageLookupByLibrary.simpleMessage("Add some groups"),
     "all": MessageLookupByLibrary.simpleMessage("All"),
-    "autoDownload": MessageLookupByLibrary.simpleMessage("Auto download"),
+    "autoDownload": MessageLookupByLibrary.simpleMessage("Auto-download new episodes"),
     "back": MessageLookupByLibrary.simpleMessage("Back"),
     "boostVolume": MessageLookupByLibrary.simpleMessage("Boost volume"),
     "buffering": MessageLookupByLibrary.simpleMessage("Buffering"),
@@ -408,9 +408,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Colors and themes",
     ),
     "settingsAudioCache": MessageLookupByLibrary.simpleMessage("Audio cache"),
-    "settingsAudioCacheDes": MessageLookupByLibrary.simpleMessage(
-      "Audio cache max size",
-    ),
+    "settingsAudioCacheDes": MessageLookupByLibrary.simpleMessage("Max cache size for streaming audio"),
     "settingsAutoDelete": MessageLookupByLibrary.simpleMessage(
       "Auto delete downloads after",
     ),

@@ -104,7 +104,7 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "addSomeGroups": MessageLookupByLibrary.simpleMessage("Añade algún grupo"),
     "all": MessageLookupByLibrary.simpleMessage("Todos"),
-    "autoDownload": MessageLookupByLibrary.simpleMessage("Auto-descargar"),
+    "autoDownload": MessageLookupByLibrary.simpleMessage("Auto-descargar nuevos episodios"),
     "back": MessageLookupByLibrary.simpleMessage("Atras"),
     "boostVolume": MessageLookupByLibrary.simpleMessage("Aumentar volumen"),
     "buffering": MessageLookupByLibrary.simpleMessage("Cargando "),
@@ -423,9 +423,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "settingsAudioCache": MessageLookupByLibrary.simpleMessage(
       "Cache de audio",
     ),
-    "settingsAudioCacheDes": MessageLookupByLibrary.simpleMessage(
-      "Tamaño máximo del cache de audio",
-    ),
+    "settingsAudioCacheDes": MessageLookupByLibrary.simpleMessage("Tamaño máximo de caché para audio en streaming"),
     "settingsAutoDelete": MessageLookupByLibrary.simpleMessage(
       "Auto-eliminar descargas después",
     ),
