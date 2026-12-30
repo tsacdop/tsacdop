@@ -1,5 +1,25 @@
 # Tsacdop Changelog
 
+## 1.0.5
+Release date 2026/12/30
+
+### New features
+* Adjust font and icon sizes independently in Appearance settings.
+* Choose whether playback resumes when headphones reconnect.
+* Pause listening history or clear listening, subscription, and search histories individually or all at once.
+
+### Bug fixes
+* Prevent duplicate episodes when refreshing feeds, even when audio URLs change.
+* Fix playback of downloaded episodes with special characters in their filenames.
+* Remove the last episode from the queue when it finishes and mark it complete in listening history.
+* Fix podcast searches started before the search engine is ready and improve RSS parsing.
+* Export subscriptions in standard OPML 2.0 format and keep support for importing older Tsacdop exports.
+
+### Other changes
+* Speed up startup and feed refreshes, and reduce memory use when displaying artwork.
+* Improve player controls, screen layouts, and theme colors.
+* Clarify the difference between automatically downloading new episodes and caching streamed audio.
+
 ## 1.0.4
 Release date 2026/10/29
 
