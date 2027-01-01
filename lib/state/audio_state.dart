@@ -9,6 +9,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../local_storage/key_value_storage.dart';
 import '../local_storage/sqflite_localpodcast.dart';
+import '../service/now_playing_widget.dart';
 import '../type/episodebrief.dart';
 import '../type/play_histroy.dart';
 import '../type/playlist.dart';
@@ -218,6 +219,7 @@ class AudioPlayerNotifier extends ChangeNotifier {
 
   StreamSubscription<MediaItem?>? _mediaitemSubscription;
   StreamSubscription<PlaybackState>? _playbackStateSubscription;
+  StreamSubscription<void>? _widgetSubscription;
   StreamSubscription<dynamic>? _customEventSubscription;
   Future<void>? _initialization;
   Future<void>? _playlistInitialization;
@@ -294,8 +296,16 @@ class AudioPlayerNotifier extends ChangeNotifier {
     ]);
     final cacheMax = results[1] as int;
     if (_disposed) return;
-    _audioHandler = await _createHandler(_config, cacheMax);
-    if (!_disposed) notifyListeners();
+    final config = _config;
+    _audioHandler = await _createHandler(config, cacheMax);
+    if (_disposed) return;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      _widgetSubscription = NowPlayingWidget.listen(
+        _audioHandler,
+        config: config,
+      );
+    }
+    notifyListeners();
   }
 
   @override
@@ -306,6 +316,7 @@ class AudioPlayerNotifier extends ChangeNotifier {
     _stopTimer?.cancel();
     _mediaitemSubscription?.cancel();
     _playbackStateSubscription?.cancel();
+    _widgetSubscription?.cancel();
     _customEventSubscription?.cancel();
     _progressNotifier.dispose();
     super.dispose();

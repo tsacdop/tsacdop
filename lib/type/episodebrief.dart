@@ -65,6 +65,8 @@ class EpisodeBrief extends Equatable {
       extras: {
         'skipSecondsStart': skipSecondsStart,
         'skipSecondsEnd': skipSecondsEnd,
+        if (primaryColor != null) 'primaryColor': primaryColor,
+        if (duration != null) 'durationSeconds': duration,
       },
     );
   }

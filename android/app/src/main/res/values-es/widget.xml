@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">En reproducción</string>
+    <string name="widget_description">Consulta el episodio actual y controla su reproducción.</string>
+    <string name="widget_idle">Sin reproducción</string>
+    <string name="widget_play">Reproducir</string>
+    <string name="widget_pause">Pausa</string>
+    <string name="widget_rewind">Retroceder</string>
+    <string name="widget_forward">Avanzar</string>
+    <string name="widget_next">Siguiente episodio</string>
+    <string name="widget_time_left">Quedan %s</string>
+    <string name="widget_buffering">Cargando</string>
+</resources>

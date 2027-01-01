@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">正在播放</string>
+    <string name="widget_description">查看当前单集并控制播放。</string>
+    <string name="widget_idle">未在播放</string>
+    <string name="widget_play">播放</string>
+    <string name="widget_pause">暂停</string>
+    <string name="widget_rewind">快退</string>
+    <string name="widget_forward">快进</string>
+    <string name="widget_next">下一集</string>
+    <string name="widget_time_left">剩余 %s</string>
+    <string name="widget_buffering">缓冲中</string>
+</resources>

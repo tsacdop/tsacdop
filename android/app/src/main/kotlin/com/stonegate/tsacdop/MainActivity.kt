@@ -1,13 +1,26 @@
 package com.stonegate.tsacdop
 
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity: FlutterActivity() {
+class MainActivity : AudioServiceActivity() {
+    private lateinit var retainChannel: MethodChannel
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor, "android_app_retain").apply {
+        // The audio engine can outlive the activity during background playback.
+        val context = applicationContext
+        MethodChannel(flutterEngine.dartExecutor, "com.stonegate.tsacdop/now_playing")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "update") {
+                    NowPlayingWidget.update(context, call.arguments as? Map<*, *>)
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        retainChannel = MethodChannel(flutterEngine.dartExecutor, "android_app_retain").apply {
             setMethodCallHandler { method, result ->
                 if (method.method == "sendToBackground") {
                     moveTaskToBack(true)
@@ -17,5 +30,10 @@ class MainActivity: FlutterActivity() {
                 }
             }
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        retainChannel.setMethodCallHandler(null)
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Сейчас играет</string>
+    <string name="widget_description">Просматривайте текущий эпизод и управляйте воспроизведением.</string>
+    <string name="widget_idle">Нет воспроизведения</string>
+    <string name="widget_play">Воспроизвести</string>
+    <string name="widget_pause">Пауза</string>
+    <string name="widget_rewind">Перемотать назад</string>
+    <string name="widget_forward">Перемотать вперёд</string>
+    <string name="widget_next">Следующий эпизод</string>
+    <string name="widget_time_left">Осталось %s</string>
+    <string name="widget_buffering">Загрузка</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Τώρα παίζει</string>
+    <string name="widget_description">Δείτε το τρέχον επεισόδιο και ελέγξτε την αναπαραγωγή του.</string>
+    <string name="widget_idle">Δεν παίζει κάτι</string>
+    <string name="widget_play">Αναπαραγωγή</string>
+    <string name="widget_pause">Παύση</string>
+    <string name="widget_rewind">Γρήγορη μετάβαση πίσω</string>
+    <string name="widget_forward">Γρήγορη μετάβαση εμπρός</string>
+    <string name="widget_next">Επόμενο επεισόδιο</string>
+    <string name="widget_time_left">Απομένει %s</string>
+    <string name="widget_buffering">Φόρτωση</string>
+</resources>

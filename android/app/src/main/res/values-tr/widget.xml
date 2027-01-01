@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Şimdi oynatılıyor</string>
+    <string name="widget_description">Geçerli bölümü görüntüleyin ve oynatmayı kontrol edin.</string>
+    <string name="widget_idle">Oynatılmıyor</string>
+    <string name="widget_play">Oynat</string>
+    <string name="widget_pause">Duraklat</string>
+    <string name="widget_rewind">Geri sar</string>
+    <string name="widget_forward">İleri sar</string>
+    <string name="widget_next">Sonraki bölüm</string>
+    <string name="widget_time_left">%s kaldı</string>
+    <string name="widget_buffering">Yükleniyor</string>
+</resources>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Start on first draw. Each flip replays one turn on the same image, so a
+     launcher that cancels the animation when hidden can resume it locally. -->
+<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="noHideDescendants"
+    android:autoStart="true"
+    android:flipInterval="@integer/widget_turn_ms"
+    android:inAnimation="@anim/widget_spin"
+    android:layoutAnimation="@anim/widget_spin_layout">
+
+    <ImageView
+        android:id="@+id/widget_spinning_art"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:src="@mipmap/ic_launcher_round" />
+</ViewFlipper>

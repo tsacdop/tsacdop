@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">En cours de lecture</string>
+    <string name="widget_description">Affichez l’épisode en cours et contrôlez sa lecture.</string>
+    <string name="widget_idle">Aucune lecture</string>
+    <string name="widget_play">Lecture</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_rewind">Retour rapide</string>
+    <string name="widget_forward">Avance rapide</string>
+    <string name="widget_next">Épisode suivant</string>
+    <string name="widget_time_left">%s restantes</string>
+    <string name="widget_buffering">Chargement</string>
+</resources>

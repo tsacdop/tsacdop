@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Now Playing</string>
+    <string name="widget_description">See and control the current podcast episode.</string>
+    <string name="widget_idle">Not playing</string>
+    <string name="widget_app_name" translatable="false">Tsacdop</string>
+    <string name="widget_play">Play</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_rewind">Rewind</string>
+    <string name="widget_forward">Fast forward</string>
+    <string name="widget_next">Next episode</string>
+    <string name="widget_time_left">%s left</string>
+    <string name="widget_buffering">Buffering</string>
+
+    <integer name="widget_turn_ms">2400</integer>
+
+    <color name="widget_surface">#C7E8E4</color>
+    <color name="widget_title">#1A1C1E</color>
+    <color name="widget_subtitle">#BF1A1C1E</color>
+    <color name="widget_accent">#00796B</color>
+    <color name="widget_track">#280E141A</color>
+    <color name="widget_on_accent">#FFFFFF</color>
+
+    <style name="WidgetTimeline" parent="@android:style/Widget.ProgressBar.Horizontal">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">4dp</item>
+        <item name="android:minHeight">4dp</item>
+        <item name="android:maxHeight">4dp</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:indeterminateOnly">false</item>
+        <item name="android:progressDrawable">@drawable/widget_timeline</item>
+    </style>
+
+    <style name="WidgetCaption">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">@color/widget_subtitle</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+
+    <style name="WidgetSeek">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+    </style>
+
+    <style name="WidgetInterval">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_gravity">center</item>
+        <item name="android:gravity">center</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/widget_title</item>
+        <item name="android:drawablePadding">4dp</item>
+        <item name="android:drawableTint">@color/widget_title</item>
+    </style>
+</resources>
