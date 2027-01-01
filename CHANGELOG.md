@@ -1,5 +1,13 @@
 # Tsacdop Changelog
 
+## 1.0.6
+Release date 2027/1/1
+
+### New features
+* Add the Now Playing widget to your Android home screen to see the current episode and how much time is left.
+* Tap the rotating cover to pause playback. Tap it again to resume.
+* Widen the widget to skip to the next episode, or make it taller to see the progress bar and use your preferred rewind and fast-forward intervals.
+
 ## 1.0.5
 Release date 2026/12/30
 
